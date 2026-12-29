@@ -51,6 +51,8 @@ const gaps = computed(() => {
         { title: 'Reserves free', count: g.reserves_free, tone: 'text-good', note: `${num(g.reserves_trained)} trained, ready to replace absentees.`, to: '/setup/roster' },
         { title: 'Units without GPS', count: g.units_without_gps, tone: 'text-[#7a4f00]', note: "Check-in there can't be verified.", to: '/setup/structure' },
         { title: 'Wards without a supervisor', count: g.wards_without_supervisor, tone: 'text-[#7a4f00]', note: 'Agents there have nobody to call.', to: '/setup/supervisors' },
+        // Network coverage on: the first sign-in has to reach the server, which it can't from a unit with no network.
+        ...(g.no_network_never_signed_in != null ? [{ title: 'Must sign in before travelling', count: g.no_network_never_signed_in, tone: 'text-action', note: 'Posted to a unit with no network and never signed in.', action: 'Text them', group: 'no_network_never_signed_in' }] : []),
     ];
 });
 

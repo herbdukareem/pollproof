@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Enums\Role;
 use App\Http\Controllers\Controller;
+use App\Models\Lga;
 use App\Models\User;
 use App\Services\AuditLogger;
 use App\Services\TwoFactor;
@@ -19,7 +20,7 @@ use Illuminate\Validation\Rule;
  */
 class UserController extends Controller
 {
-    public const STAFF_ROLES = [Role::Dg, Role::SituationRoom, Role::Verifier, Role::DataOfficer, Role::Legal, Role::Finance];
+    public const STAFF_ROLES = [Role::Dg, Role::SituationRoom, Role::Verifier, Role::DataOfficer, Role::Legal, Role::Finance, Role::CallCentre, Role::CallCentreSupervisor, Role::Display];
 
     public function __construct(private readonly AuditLogger $audit) {}
 
@@ -35,7 +36,7 @@ class UserController extends Controller
         ];
         $data = $request->validate(ListSort::rules($sorts));
         $campaignId = $request->user()->campaign_id;
-        $users = User::where('campaign_id', $campaignId)->whereIn('role', self::STAFF_ROLES)->orderBy('role')->orderBy('name')->get();
+        $users = User::where('campaign_id', $campaignId)->whereIn('role', self::STAFF_ROLES)->with('deskLgas:lgas.id')->orderBy('role')->orderBy('name')->get();
 
         return response()->json([
             'roles' => collect(self::STAFF_ROLES)->map(fn (Role $r) => ['value' => $r->value, 'label' => $r->label(), 'count' => $users->where('role', $r)->whereNull('deactivated_at')->count()]),
@@ -50,8 +51,42 @@ class UserController extends Controller
                 'two_factor' => $u->hasTwoFactor(),
                 'last_active_at' => $u->last_active_at,
                 'is_me' => $u->id === $request->user()->id,
+                'desk_lga_ids' => $u->role->isDesk() ? $u->deskLgas->pluck('id')->values() : null,
             ]), $data, $sorts),
+            'lgas' => Lga::where('campaign_id', $campaignId)->orderBy('name')->get(['id', 'name']),
         ]);
+    }
+
+    /** The LGAs a call-centre desk covers. A desk with none sees nothing once desks by LGA are on. */
+    public function setLgas(Request $request, User $user): JsonResponse
+    {
+        abort_unless($user->campaign_id === $request->user()->campaign_id && $user->role->isDesk(), 404);
+        $data = $request->validate([
+            'lga_ids' => ['present', 'array'],
+            'lga_ids.*' => ['integer', Rule::exists('lgas', 'id')->where('campaign_id', $user->campaign_id)],
+        ]);
+        $before = $user->deskLgas()->pluck('lgas.id')->all();
+        $user->deskLgas()->sync($data['lga_ids']);
+        $this->audit->log($request->user(), 'user.desk_lgas', $user, ['before' => $before, 'after' => array_values($data['lga_ids'])], $request->ip());
+
+        return response()->json(['id' => $user->id, 'desk_lga_ids' => $user->deskLgas()->pluck('lgas.id')->values()]);
+    }
+
+    /** Shift handover: the next person takes over a desk's LGAs, so its open incidents stay with someone. */
+    public function handover(Request $request, User $user): JsonResponse
+    {
+        abort_unless($user->campaign_id === $request->user()->campaign_id && $user->role->isDesk(), 404);
+        $data = $request->validate(['to_user_id' => ['required', 'integer', 'different:'.$user->id]]);
+        $to = User::where('campaign_id', $user->campaign_id)->findOrFail($data['to_user_id']);
+        abort_unless($to->role->isDesk() && $to->isActive(), 422, 'Hand over to an active call-centre account.');
+        $lgas = $user->deskLgas()->pluck('lgas.id')->all();
+        DB::transaction(function () use ($user, $to, $lgas) {
+            $to->deskLgas()->syncWithoutDetaching($lgas);
+            $user->deskLgas()->detach();
+        });
+        $this->audit->log($request->user(), 'user.desk_handover', $user, ['to' => $to->id, 'lga_ids' => $lgas], $request->ip());
+
+        return response()->json(['from' => $user->id, 'to' => $to->id, 'lga_ids' => $lgas]);
     }
 
     public function store(Request $request): JsonResponse

@@ -2,11 +2,13 @@
 
 namespace App\Http\Controllers\Api;
 
+use App\Enums\Feature;
 use App\Http\Controllers\Controller;
 use App\Models\Alert;
 use App\Models\NotificationRule;
 use App\Services\AlertNotifier;
 use App\Services\AuditLogger;
+use App\Support\DeskScope;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -31,9 +33,12 @@ class AlertController extends Controller
         ]);
         $status = $data['status'] ?? 'open';
         $campaign = $request->user()->campaign_id;
+        $desk = DeskScope::lgaIds($request->user());
 
-        $filter = function (array $skip = []) use ($data, $status, $campaign): Builder {
+        $filter = function (array $skip = []) use ($data, $status, $campaign, $desk): Builder {
             return Alert::query()->where('campaign_id', $campaign)
+                // A call-centre desk sees the alerts in its own LGAs.
+                ->when($desk !== null, fn ($q) => $q->whereIn('lga_id', $desk))
                 ->when(! in_array('status', $skip) && $status !== 'all', fn ($q) => $status === 'open' ? $q->where('status', '!=', 'resolved') : $q->where('status', $status))
                 ->when(! in_array('severity', $skip) ? $data['severity'] ?? null : null, fn ($q, $v) => $q->where('severity', $v))
                 ->when(! in_array('type', $skip) ? $data['type'] ?? null : null, fn ($q, $v) => $q->where('type', $v))
@@ -43,7 +48,7 @@ class AlertController extends Controller
         };
 
         $page = $filter()
-            ->with(['subject', 'resolver:id,name'])
+            ->with(['subject', 'resolver:id,name', 'claimer:id,name'])
             ->when(($data['sort'] ?? 'latest') === 'severity', fn ($q) => $q->orderByRaw("CASE severity WHEN 'high' THEN 0 WHEN 'medium' THEN 1 ELSE 2 END"))
             ->latest('id')
             ->paginate((int) ($data['per_page'] ?? 25));
@@ -62,6 +67,9 @@ class AlertController extends Controller
             'resolved_at' => $a->resolved_at,
             'resolved_by' => $a->resolver?->name,
             'election_id' => $a->election_id,
+            'claimed_by' => $a->claimer?->name,
+            'claimed_at' => $a->claimed_at,
+            'escalated_at' => $a->escalated_at,
         ]);
 
         $statusCounts = $filter(['status'])->selectRaw("SUM(status != 'resolved') open_count, SUM(status = 'resolved') resolved_count, COUNT(*) all_count")->first();
@@ -75,10 +83,31 @@ class AlertController extends Controller
         ]]);
     }
 
+    /**
+     * "I have this": one press settles the alert for everyone covering it and records the name,
+     * so nobody else rings the same agent and an urgent alert stops sounding.
+     */
+    public function claim(Request $request, Alert $alert, AuditLogger $audit): JsonResponse
+    {
+        $user = $request->user();
+        abort_unless($alert->campaign_id === $user->campaign_id, 404);
+        abort_unless($user->campaign->has(Feature::AlertClaims), 403, 'Claiming alerts is not turned on for this campaign.');
+        abort_unless(DeskScope::coversLga($user, $alert->lga_id), 403, 'This alert is not in the LGAs on your desk.');
+        abort_if($alert->status === 'resolved', 422, 'This alert is already resolved.');
+        if ($alert->claimed_by && $alert->claimed_by !== $user->id) {
+            abort(409, ($alert->claimer?->name ?? 'Someone').' already has this.');
+        }
+        $alert->update(['status' => 'acknowledged', 'claimed_by' => $user->id, 'claimed_at' => $alert->claimed_at ?? now()]);
+        $audit->log($user, 'alert.claimed', $alert, [], $request->ip());
+
+        return response()->json(['id' => $alert->id, 'status' => $alert->status, 'claimed_by' => $user->name, 'claimed_at' => $alert->claimed_at]);
+    }
+
     public function update(Request $request, Alert $alert, AuditLogger $audit): JsonResponse
     {
         $user = $request->user();
         abort_unless($alert->campaign_id === $user->campaign_id, 404);
+        abort_unless(DeskScope::coversLga($user, $alert->lga_id), 403, 'This alert is not in the LGAs on your desk.');
         $data = $request->validate(['status' => ['required', 'in:acknowledged,resolved']]);
         $alert->update([
             'status' => $data['status'],

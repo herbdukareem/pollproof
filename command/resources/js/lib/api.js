@@ -66,6 +66,7 @@ export const api = {
     },
     post: (path, body) => request('POST', v1(path), body),
     patch: (path, body) => request('PATCH', v1(path), body),
+    put: (path, body) => request('PUT', v1(path), body),
     delete: (path, body) => request('DELETE', v1(path), body),
     url: v1,
 };

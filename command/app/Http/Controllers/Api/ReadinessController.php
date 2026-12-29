@@ -35,7 +35,7 @@ class ReadinessController extends Controller
     public function remind(Request $request, ReadinessService $readiness, AuditLogger $audit): JsonResponse
     {
         $campaign = $request->user()->campaign;
-        $data = $request->validate(['group' => ['required', 'in:not_installed,not_trained,not_confirmed']]);
+        $data = $request->validate(['group' => ['required', 'in:not_installed,not_trained,not_confirmed,no_network_never_signed_in']]);
         $agents = $readiness->group($campaign, $data['group']);
         $date = $campaign->election_date->format('l j F');
         $url = config('pollproof.app_download_url');
@@ -46,6 +46,7 @@ class ReadinessController extends Controller
                 'not_installed' => "PollProof: you are the agent for {$unit}. Install the app from {$url} and sign in with this number. Agent ID {$agent->code}.",
                 'not_trained' => "PollProof: please finish the practice run and the quiz in the app before {$date}.",
                 'not_confirmed' => "PollProof: election day is {$date}. Reply YES if you will be at {$unit} by 7:30 am with your phone charged. Reply NO if you can't make it.",
+                'no_network_never_signed_in' => "PollProof: {$unit} has no network. Sign in to the agent app once, somewhere with signal, before you travel. Agent ID {$agent->code}.",
             });
         }
         if ($data['group'] === 'not_installed') {

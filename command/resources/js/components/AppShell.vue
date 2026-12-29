@@ -9,6 +9,7 @@ import AgentAppButton from './AgentAppButton.vue';
 import RaceSwitcher from './RaceSwitcher.vue';
 import AssistantPanel from './AssistantPanel.vue';
 import DeskResultModal from './DeskResultModal.vue';
+import UrgentAlerts from './UrgentAlerts.vue';
 import { ASSISTANT_ROLES, assistant } from '../lib/assistant';
 import Toaster from './Toaster.vue';
 import { toast } from '../lib/toast';
@@ -22,6 +23,8 @@ const route = useRoute();
 // The + button: type a result an agent reads out over the phone (Admin, Campaign, New features).
 const canTakeDown = computed(() => hasFeature('desk_results') && hasRole('data_officer', 'situation_room', 'dg', 'call_centre', 'call_centre_supervisor'));
 const takingDown = ref(false);
+// Urgent alerts that sound until claimed (alert claims feature).
+const watchesUrgent = computed(() => hasFeature('alert_claims') && hasRole('situation_room', 'dg', 'legal', 'call_centre', 'call_centre_supervisor'));
 const router = useRouter();
 const open = ref(false);
 const menu = ref(false);
@@ -290,6 +293,7 @@ async function logout() {
             </main>
             <Toaster />
             <AssistantPanel v-if="canAsk" />
+            <UrgentAlerts v-if="watchesUrgent" />
             <template v-if="canTakeDown">
                 <button
                     type="button"

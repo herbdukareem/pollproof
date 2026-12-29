@@ -12,6 +12,7 @@ use App\Models\ResultSubmission;
 use App\Models\User;
 use App\Models\VideoCheck;
 use App\Models\Ward;
+use App\Support\DeskScope;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -25,10 +26,11 @@ class NavCountsController extends Controller
     {
         $user = $request->user();
         $campaign = $user->campaign_id;
+        $desk = DeskScope::lgaIds($user);
         $counts = [
-            'alerts' => Alert::where('campaign_id', $campaign)->where('status', '!=', 'resolved')->count(),
+            'alerts' => Alert::where('campaign_id', $campaign)->where('status', '!=', 'resolved')->when($desk !== null, fn ($q) => $q->whereIn('lga_id', $desk))->count(),
             'collation' => Alert::where('campaign_id', $campaign)->where('status', '!=', 'resolved')->where('type', 'collation_mismatch')->count(),
-            'incidents' => Incident::where('campaign_id', $campaign)->where('status', 'open')->count(),
+            'incidents' => Incident::where('campaign_id', $campaign)->where('status', 'open')->when($desk !== null, fn ($q) => $q->whereHas('pollingUnit.ward', fn ($w) => $w->whereIn('lga_id', $desk)))->count(),
         ];
 
         if ($user->hasRole(Role::Verifier, Role::SituationRoom, Role::Dg)) {

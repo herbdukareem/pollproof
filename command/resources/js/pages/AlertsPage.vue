@@ -10,7 +10,8 @@ import Pagination from '../components/Pagination.vue';
 import Icon from '../components/Icon.vue';
 import { api } from '../lib/api';
 import { useResource } from '../lib/useResource';
-import { hasRole } from '../lib/session';
+import { hasFeature, hasRole } from '../lib/session';
+import { toast } from '../lib/toast';
 import { num } from '../lib/format';
 import { viewKey, viewRace, withRace } from '../lib/races';
 
@@ -69,6 +70,19 @@ function go(page) {
     document.getElementById('pp-main')?.scrollTo({ top: 0, behavior: 'smooth' });
 }
 
+const canClaim = computed(() => hasFeature('alert_claims') && hasRole('situation_room', 'dg', 'legal', 'call_centre', 'call_centre_supervisor'));
+async function claim(alert) {
+    busy.value = alert.id;
+    try {
+        await api.post(`alerts/${alert.id}/claim`);
+    } catch (e) {
+        toast({ title: e.firstError(), tone: 'bad' });
+    } finally {
+        busy.value = null;
+        await alerts.load();
+    }
+}
+
 async function resolve(alert) {
     busy.value = alert.id;
     try {
@@ -116,7 +130,7 @@ async function resolve(alert) {
             </select>
         </div>
         <LoadState :loading="alerts.loading.value" :error="alerts.error.value" :empty="!rows.length" :empty-text="filters.status === 'open' ? 'No open alerts match. All clear here.' : 'No alerts match.'">
-            <div class="relative"><TableBusy :busy="alerts.busy.value" /><AlertList class="px-5 py-1" :alerts="rows" :can-resolve="hasRole('situation_room', 'dg', 'legal')" :busy="busy" @resolve="resolve" /></div>
+            <div class="relative"><TableBusy :busy="alerts.busy.value" /><AlertList class="px-5 py-1" :alerts="rows" :can-resolve="hasRole('situation_room', 'dg', 'legal', 'call_centre', 'call_centre_supervisor')" :can-claim="canClaim" :busy="busy" @resolve="resolve" @claim="claim" /></div>
             <Pagination :meta="meta" noun="alerts" :per-page-options="[25]" :loading="alerts.loading.value" @page="go" />
         </LoadState>
     </section>

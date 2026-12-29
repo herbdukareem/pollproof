@@ -12,6 +12,7 @@ use Illuminate\Validation\ValidationException;
 /**
  * Imports the state's polling-unit list from CSV with the header:
  * lga_code,lga_name,ward_code,ward_name,pu_code,pu_name,latitude,longitude,registered_voters
+ * and, optionally, a network column (none, weak or good) for the mobile signal at the unit.
  * Re-importing is safe: rows are matched on their codes and updated; blank coordinates or voter
  * counts leave the unit's existing ones in place.
  */
@@ -50,7 +51,8 @@ final class StructureImporter
                 // dropped at the unit, say), so re-importing a list never wipes them.
                 $attrs = ['ward_id' => $ward->id, 'name' => $row['pu_name']]
                     + ($lat !== null && $lng !== null ? ['latitude' => $lat, 'longitude' => $lng] : [])
-                    + (is_numeric($row['registered_voters'] ?? null) ? ['registered_voters' => (int) $row['registered_voters']] : []);
+                    + (is_numeric($row['registered_voters'] ?? null) ? ['registered_voters' => (int) $row['registered_voters']] : [])
+                    + (($network = self::network($row['network'] ?? null)) ? ['network' => $network] : []);
                 $unit = PollingUnit::updateOrCreate(['campaign_id' => $campaign->id, 'code' => $row['pu_code']], $attrs);
                 if ($unit->latitude === null || $unit->longitude === null) {
                     $missingGps++;
@@ -60,5 +62,18 @@ final class StructureImporter
         });
 
         return ['lgas' => count($lgas), 'wards' => count($wards), 'units' => $units, 'missing_gps' => $missingGps];
+    }
+
+    /** A network column's value as none, weak or good; blank or unknown keeps what the unit has. */
+    public static function network(mixed $value): ?string
+    {
+        $v = strtolower(trim((string) $value));
+
+        return match (true) {
+            in_array($v, ['none', 'no', 'no network', 'nil', '0'], true) => 'none',
+            in_array($v, ['weak', 'poor', 'low', 'edge', '1'], true) => 'weak',
+            in_array($v, ['good', 'ok', 'yes', 'strong', '2'], true) => 'good',
+            default => null,
+        };
     }
 }

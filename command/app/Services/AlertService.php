@@ -4,7 +4,11 @@ namespace App\Services;
 
 use App\Jobs\NotifyAlert;
 use App\Models\Alert;
+use App\Models\CollationEntry;
 use App\Models\Election;
+use App\Models\PollingUnit;
+use App\Models\User;
+use App\Models\Ward;
 use App\Services\Voice\Announcer;
 use Illuminate\Database\Eloquent\Model;
 
@@ -43,6 +47,7 @@ final class AlertService
         ]);
         if ($subject) {
             $alert->subject()->associate($subject);
+            $alert->lga_id = self::lgaOf($subject) ?? $alert->lga_id;
         }
         if (! $wasOpen) {
             $alert->opened_at = now();
@@ -57,6 +62,24 @@ final class AlertService
         }
 
         return $alert;
+    }
+
+    /** The LGA a problem is in, from what the alert is about, so desks see their own LGAs' alerts. */
+    public static function lgaOf(Model $subject): ?int
+    {
+        $unitLga = fn (?int $unitId) => $unitId ? Ward::whereKey(PollingUnit::whereKey($unitId)->value('ward_id'))->value('lga_id') : null;
+
+        return match (true) {
+            $subject instanceof PollingUnit => Ward::whereKey($subject->ward_id)->value('lga_id'),
+            $subject instanceof CollationEntry => match ($subject->level) {
+                CollationEntry::WARD => Ward::whereKey($subject->scope_id)->value('lga_id'),
+                CollationEntry::LGA => $subject->scope_id,
+                default => null,
+            },
+            $subject instanceof User => $subject->lga_id ?? ($subject->ward_id ? Ward::whereKey($subject->ward_id)->value('lga_id') : $unitLga($subject->polling_unit_id)),
+            isset($subject->polling_unit_id) => $unitLga($subject->polling_unit_id),
+            default => null,
+        };
     }
 
     private static function normalise(array $value): array

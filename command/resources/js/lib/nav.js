@@ -1,5 +1,7 @@
 // Which screens each role sees. Mirrors the role checks on the API routes.
 const READ = ['dg', 'situation_room', 'verifier', 'data_officer', 'legal', 'lga_supervisor', 'ward_supervisor'];
+// Call-centre desks: first contact on incidents, alerts and units in their LGAs.
+const DESK = ['call_centre', 'call_centre_supervisor'];
 
 const SETUP = ['dg', 'situation_room'];
 
@@ -10,13 +12,13 @@ export const NAV = [
     { name: 'structure', label: 'Structure', path: '/setup/structure', icon: 'map', roles: SETUP, section: 'setup', count: 'structure' },
     { name: 'roster', label: 'Agent roster', path: '/setup/roster', icon: 'list', roles: SETUP, section: 'setup' },
     { name: 'supervisors', label: 'Supervisors', path: '/setup/supervisors', icon: 'tree', roles: SETUP, section: 'setup', count: 'supervisors' },
-    { name: 'overview', label: 'Overview', path: '/overview', icon: 'grid', roles: READ, section: 'election' },
-    { name: 'alerts', label: 'Live alerts', path: '/alerts', icon: 'bell', roles: READ, section: 'election', count: 'alerts' },
-    { name: 'units', label: 'Units', path: '/units', icon: 'pin', roles: READ, section: 'election' },
+    { name: 'overview', label: 'Overview', path: '/overview', icon: 'grid', roles: [...READ, ...DESK, 'display'], section: 'election' },
+    { name: 'alerts', label: 'Live alerts', path: '/alerts', icon: 'bell', roles: [...READ, ...DESK], section: 'election', count: 'alerts' },
+    { name: 'units', label: 'Units', path: '/units', icon: 'pin', roles: [...READ, ...DESK], section: 'election' },
     { name: 'verify', label: 'Verify results', path: '/verify', icon: 'check', roles: ['verifier', 'situation_room', 'dg'], section: 'election', count: 'verify' },
     { name: 'collation', label: 'Collation checks', path: '/collation', icon: 'layers', roles: READ, section: 'election', count: 'collation' },
     { name: 'irev', label: 'IReV entry', path: '/irev', icon: 'edit', roles: ['data_officer', 'situation_room', 'dg'], section: 'election' },
-    { name: 'incidents', label: 'Incidents', path: '/incidents', icon: 'alert', roles: READ, section: 'election', count: 'incidents' },
+    { name: 'incidents', label: 'Incidents', path: '/incidents', icon: 'alert', roles: [...READ, ...DESK], section: 'election', count: 'incidents' },
     { name: 'ai', label: 'AI checks', path: '/ai-checks', icon: 'sparkle', roles: ['verifier', 'situation_room', 'dg', 'legal', 'data_officer'], section: 'election', count: 'ai' },
     { name: 'videos', label: 'Videos', path: '/videos', icon: 'video', roles: READ, section: 'election' },
     { name: 'agents', label: 'Agents', path: '/agents', icon: 'users', roles: ['ward_supervisor', 'lga_supervisor', 'situation_room', 'dg'], section: 'election', count: 'checkins' },

@@ -15,6 +15,7 @@ use App\Services\EvidenceBuilder;
 use App\Services\Races;
 use App\Services\Reconciler;
 use App\Services\TallyService;
+use App\Support\DeskScope;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -47,7 +48,9 @@ class UnitController extends Controller
         $dir = $data['dir'] ?? (in_array($sort, ['result', 'flags'], true) ? 'desc' : 'asc');
 
         // Counts for the status chips, within the chosen LGA or ward but across every status.
+        $desk = DeskScope::lgaIds($request->user());
         $scope = fn () => $race->units()
+            ->when($desk !== null, fn ($q) => $q->whereHas('ward', fn ($w) => $w->whereIn('lga_id', $desk)))
             ->when($data['ward_id'] ?? null, fn ($q, $w) => $q->where('ward_id', $w))
             ->when($data['lga_id'] ?? null, fn ($q, $l) => $q->whereHas('ward', fn ($w) => $w->where('lga_id', $l)));
         $counts = [
@@ -61,6 +64,7 @@ class UnitController extends Controller
 
         $units = $race->units()
             ->with(['ward.lga', 'currentResults' => $result(), 'currentResults.votes.party', 'agent:id,name,code,polling_unit_id'])
+            ->when($desk !== null, fn ($q) => $q->whereHas('ward', fn ($w) => $w->whereIn('lga_id', $desk)))
             ->when($data['ward_id'] ?? null, fn ($q, $w) => $q->where('ward_id', $w))
             ->when($data['lga_id'] ?? null, fn ($q, $l) => $q->whereHas('ward', fn ($w) => $w->where('lga_id', $l)))
             ->when($data['search'] ?? null, fn ($q, $s) => $q->where(fn ($w) => $w->whereLike('code', "%{$s}%")->orWhereLike('name', "%{$s}%")))

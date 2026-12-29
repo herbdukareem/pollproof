@@ -42,6 +42,7 @@ const confirm = ref(null);
 const editing = reactive({ user: null, name: '' });
 const menuFor = (u) => [
     { label: 'Edit name', icon: 'edit', run: () => Object.assign(editing, { user: u, name: u.name }) },
+    ...(u.role === 'call_centre' ? [{ label: 'LGAs on this desk', icon: 'map', hint: u.desk_lga_ids?.length ? `${u.desk_lga_ids.length} now` : 'None yet: sees nothing', run: () => openDesk(u) }] : []),
     ...(u.active ? [{ label: 'Reset password', icon: 'key', hint: 'Gives a temporary password to pass on', run: () => (confirm.value = { kind: 'password', user: u }) }] : []),
     ...(u.active && u.two_factor ? [{ label: 'Reset two-step sign-in', icon: 'shield', hint: 'For a lost phone', run: () => (confirm.value = { kind: 'twofa', user: u }) }] : []),
     u.active
@@ -67,7 +68,16 @@ const copied = ref(false);
 
 // What each role can do; mirrors the API's route roles.
 const perms = ['View tallies', 'Verify results', 'Enter data', 'Evidence and audit', 'See agent phones', 'Export payments', 'Manage users'];
-const matrix = { dg: '1111111', situation_room: '1110100', verifier: '1100000', data_officer: '1010000', legal: '1001000', finance: '0000010' };
+const matrix = { dg: '1111111', situation_room: '1110100', verifier: '1100000', data_officer: '1010000', legal: '1001000', finance: '0000010', call_centre: '1010100', call_centre_supervisor: '1010100', display: '1000000' };
+
+// Call-centre desks: the LGAs each covers, and handing them to the next person at a shift change.
+const desk = reactive({ user: null, ids: [], handoverTo: '' });
+const deskUsers = computed(() => (d.value?.data ?? []).filter((u) => u.role === 'call_centre'));
+const holders = (lgaId) => deskUsers.value.filter((u) => u.id !== desk.user?.id && u.desk_lga_ids?.includes(lgaId)).map((u) => u.name);
+const openDesk = (u) => Object.assign(desk, { user: u, ids: [...(u.desk_lga_ids ?? [])], handoverTo: '' });
+const toggleLga = (id) => { desk.ids = desk.ids.includes(id) ? desk.ids.filter((x) => x !== id) : [...desk.ids, id]; };
+const saveDesk = () => act(`l${desk.user.id}`, async () => { await api.put(`users/${desk.user.id}/lgas`, { lga_ids: desk.ids }); desk.user = null; });
+const handOver = () => act(`l${desk.user.id}`, async () => { await api.post(`users/${desk.user.id}/handover`, { to_user_id: Number(desk.handoverTo) }); desk.user = null; });
 
 async function act(key, fn) {
     busy.value = key;
@@ -212,6 +222,30 @@ async function copy() {
             <Pagination :meta="paged.meta.value" :sort="sort" noun="users" @page="paged.setPage" @per-page="paged.setPerPage" />
         </section>
     </LoadState>
+
+    <Modal :open="!!desk.user" :title="`LGAs on ${desk.user?.name}'s desk`" subtitle="With desks by LGA on, a call-centre desk sees only these LGAs' incidents, alerts and units." width="max-w-2xl" :busy="busy.startsWith('l')" @close="desk.user = null">
+        <div class="grid max-h-[320px] grid-cols-2 gap-1 overflow-y-auto rounded-lg border border-line p-1.5 sm:grid-cols-3">
+            <button v-for="l in d?.lgas ?? []" :key="l.id" type="button" class="flex flex-col rounded-md px-2 py-1.5 text-left text-[13.5px] transition-colors" :class="desk.ids.includes(l.id) ? 'bg-navy text-white' : 'text-ink hover:bg-mist'" :aria-pressed="desk.ids.includes(l.id)" @click="toggleLga(l.id)">
+                <span class="truncate font-[600]">{{ l.name }}</span>
+                <span v-if="holders(l.id).length" class="truncate text-[11.5px]" :class="desk.ids.includes(l.id) ? 'text-white/80' : 'text-ink-2'">Also: {{ holders(l.id).join(', ') }}</span>
+            </button>
+        </div>
+        <p class="mt-2 text-[12.5px] text-ink-2">{{ desk.ids.length ? `${desk.ids.length} LGA${desk.ids.length === 1 ? '' : 's'}` : 'No LGA: this desk sees nothing.' }}</p>
+        <div v-if="desk.user?.desk_lga_ids?.length" class="mt-4 flex flex-wrap items-end gap-2 border-t border-rule pt-4">
+            <label class="min-w-[220px] flex-1 text-[13px] font-[600]">Shift handover: give all of them to
+                <select v-model="desk.handoverTo" class="field mt-1 h-9 font-[400]">
+                    <option value="">Choose who takes the seat</option>
+                    <option v-for="u in deskUsers.filter((x) => x.id !== desk.user?.id && x.active)" :key="u.id" :value="u.id">{{ u.name }}</option>
+                </select>
+            </label>
+            <button class="btn-outline h-9" :disabled="!desk.handoverTo || !!busy" @click="handOver">Hand over</button>
+        </div>
+        <p v-if="error" role="alert" class="mt-3 rounded-lg bg-bad-bg px-3 py-2 text-sm text-bad">{{ error }}</p>
+        <template #footer>
+            <button class="btn-ghost" :disabled="!!busy" @click="desk.user = null">Cancel</button>
+            <button class="btn-navy" :disabled="!!busy" @click="saveDesk">Save LGAs</button>
+        </template>
+    </Modal>
 
     <Modal :open="!!editing.user" :title="`Edit ${editing.user?.name}`" :busy="busy.startsWith('n')" @close="editing.user = null">
         <form id="user-edit" @submit.prevent="saveName"><label class="flex flex-col gap-1.5 text-sm font-[600]">Full name <input v-model="editing.name" class="field" required maxlength="120" /></label></form>

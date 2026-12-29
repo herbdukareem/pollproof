@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Enums\Feature;
 use App\Enums\Role;
 use App\Jobs\NotifyAlert;
 use App\Models\Alert;
@@ -52,7 +53,22 @@ final class ElectionWatch
             $this->voice->alert($alert, true);
         }
 
-        return $due->count();
+        // With claims on, an urgent alert nobody has claimed after 5 minutes is escalated whatever its rule says.
+        $unclaimed = collect();
+        if ($campaign->has(Feature::AlertClaims)) {
+            $unclaimed = Alert::where('campaign_id', $campaign->id)->where('status', 'open')->where('severity', 'high')
+                ->whereNull('escalated_at')->whereNotIn('id', $due->pluck('id'))->get()
+                ->filter(fn (Alert $a) => ($a->opened_at ?? $a->created_at)->lte($now->copy()->subMinutes(5)));
+            foreach ($unclaimed as $alert) {
+                $alert->update(['escalated_at' => $now]);
+                if ($rules->has($alert->type)) {
+                    NotifyAlert::dispatch($alert->id, true);
+                }
+                $this->voice->alert($alert, true);
+            }
+        }
+
+        return $due->count() + $unclaimed->count();
     }
 
     /** On election day after the check-in deadline, every unit without a counted check-in raises an alert. */

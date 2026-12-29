@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Enums\Feature;
 use App\Enums\Role;
 use App\Models\Campaign;
 use App\Models\PollingUnit;
@@ -75,6 +76,8 @@ final class ReadinessService
                 'reserves_trained' => $reserves->filter(fn ($r) => $r->trained_at)->count(),
                 'units_without_gps' => $units->filter(fn ($u) => $u->latitude === null || $u->longitude === null)->count(),
                 'wards_without_supervisor' => $wardsWithout,
+                // Must sign in once somewhere with signal before travelling: the first sign-in needs the server.
+                'no_network_never_signed_in' => $campaign->has(Feature::NetworkCoverage) ? $this->mustSignInBeforeTravel($agents)->count() : null,
             ],
             'freeze_at' => $campaign->freeze_at?->toDateString(),
             'election_date' => $campaign->election_date->toDateString(),
@@ -90,6 +93,13 @@ final class ReadinessService
             'not_installed' => $agents->filter(fn ($a) => $a->onboardingStep() < 2),
             'not_trained' => $agents->filter(fn ($a) => $a->onboardingStep() >= 2 && $a->onboardingStep() < 4),
             'not_confirmed' => $agents->filter(fn ($a) => $a->onboardingStep() < 5 && $a->unavailable_at === null),
+            'no_network_never_signed_in' => $this->mustSignInBeforeTravel($agents),
         };
+    }
+
+    /** Agents posted to a unit with no network who have never signed in on a phone. */
+    private function mustSignInBeforeTravel(Collection $agents): Collection
+    {
+        return $agents->filter(fn (User $a) => $a->pollingUnit?->network === 'none' && $a->last_active_at === null && ! $a->devices()->exists())->values();
     }
 }

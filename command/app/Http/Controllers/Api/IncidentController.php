@@ -7,6 +7,7 @@ use App\Models\Incident;
 use App\Services\AlertService;
 use App\Services\AuditLogger;
 use App\Services\IncidentReporter;
+use App\Support\DeskScope;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -55,7 +56,9 @@ class IncidentController extends Controller
             'per_page' => ['nullable', 'integer', 'min:10', 'max:100'],
             'sort' => ['nullable', 'in:latest,severity'],
         ]);
+        $desk = DeskScope::lgaIds($request->user());
         $scope = fn (array $skip = []) => Incident::where('campaign_id', $request->user()->campaign_id)
+            ->when($desk !== null, fn ($q) => $q->whereHas('pollingUnit.ward', fn ($w) => $w->whereIn('lga_id', $desk)))
             ->when(! in_array('status', $skip) ? $data['status'] ?? null : null, fn ($q, $s) => $q->where('status', $s))
             ->when(! in_array('type', $skip) ? $data['type'] ?? null : null, fn ($q, $t) => $q->where('type', $t))
             ->when($data['severity'] ?? null, fn ($q, $s) => $q->where('severity', $s))
@@ -80,6 +83,7 @@ class IncidentController extends Controller
     {
         $user = $request->user();
         abort_unless($incident->campaign_id === $user->campaign_id, 404);
+        abort_unless(DeskScope::coversLga($user, $incident->pollingUnit?->ward?->lga_id), 403, 'This incident is not in the LGAs on your desk.');
         $data = $request->validate([
             'status' => ['nullable', 'in:open,handling,resolved'],
             'assigned_to' => ['nullable', 'string', 'max:100'],

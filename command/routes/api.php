@@ -121,8 +121,8 @@ Route::prefix('v1')->group(function () {
         });
         Route::middleware('role:dg,situation_room')->post('agent-app/update', [AgentAppController::class, 'update']);
 
-        // Command room: read
-        Route::middleware('role:dg,situation_room,verifier,data_officer,legal,lga_supervisor,ward_supervisor')->group(function () {
+        // Command room: read (the wall display and call-centre desks too; desks see only their LGAs)
+        Route::middleware('role:dg,situation_room,verifier,data_officer,legal,lga_supervisor,ward_supervisor,call_centre,call_centre_supervisor,display')->group(function () {
             Route::get('tally', TallyController::class);
             Route::get('tally/points', [TallyController::class, 'points']);
             Route::get('tally/board', [TallyController::class, 'board']);
@@ -190,7 +190,8 @@ Route::prefix('v1')->group(function () {
         });
 
         // Situation room
-        Route::middleware('role:situation_room,dg,legal')->group(function () {
+        Route::middleware('role:situation_room,dg,legal,call_centre,call_centre_supervisor')->group(function () {
+            Route::post('alerts/{alert}/claim', [AlertController::class, 'claim']);
             Route::patch('alerts/{alert}', [AlertController::class, 'update']);
             Route::patch('incidents/{incident}', [IncidentController::class, 'update']);
         });
@@ -272,6 +273,8 @@ Route::prefix('v1')->group(function () {
             Route::patch('users/{user}', [UserController::class, 'update']);
             Route::post('users/{user}/reset-password', [UserController::class, 'resetPassword']);
             Route::post('users/{user}/reset-two-factor', [UserController::class, 'resetTwoFactor']);
+            Route::put('users/{user}/lgas', [UserController::class, 'setLgas']);
+            Route::post('users/{user}/handover', [UserController::class, 'handover']);
             Route::get('notification-rules', [NoticeController::class, 'rules']);
             Route::patch('notification-rules/{rule}', [NoticeController::class, 'updateRule']);
             Route::post('notification-rules/test', [NoticeController::class, 'test'])->middleware('throttle:3,1');
