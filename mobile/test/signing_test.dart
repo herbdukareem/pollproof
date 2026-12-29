@@ -33,6 +33,7 @@ void main() {
           capturedAt: c['captured_at'],
           supersedes: c['supersedes'],
           election: c['election'],
+          form: (c['form'] as Map?)?.cast<String, int?>(),
         );
         expect(canonical, c['canonical']);
         expect(Canonical.sha256Hex(utf8.encode(canonical)), c['sha256']);

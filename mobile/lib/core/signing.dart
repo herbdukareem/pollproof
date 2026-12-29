@@ -28,16 +28,24 @@ class Canonical {
     required String capturedAt,
     int? supersedes,
     String? election,
+    Map<String, int?>? form,
   }) {
     final sortedVotes = Map.fromEntries(
       votes.entries.toList()..sort((a, b) => a.key.compareTo(b.key)),
     );
     // Keys in alphabetical order; jsonEncode keeps insertion order.
     // The race is signed only when one is named, so results from before races still verify.
+    // The form's own figures (registered, written totals) are signed only when sent (app 2.0).
     return jsonEncode({
       'accredited': accredited,
       'captured_at': capturedAt,
       'election': ?election,
+      if (form != null)
+        'form': {
+          'registered': form['registered'],
+          'total_cast': form['total_cast'],
+          'total_valid': form['total_valid'],
+        },
       'latitude': latitude,
       'longitude': longitude,
       'photo_sha256': photoSha256,
