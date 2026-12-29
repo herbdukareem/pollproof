@@ -9,6 +9,7 @@ use App\Models\Incident;
 use App\Models\User;
 use App\Services\AlertService;
 use App\Services\AuditLogger;
+use App\Services\IncidentEscalation;
 use App\Services\IncidentReporter;
 use App\Support\DeskScope;
 use Illuminate\Http\JsonResponse;
@@ -58,6 +59,8 @@ class IncidentController extends Controller
             'search' => ['nullable', 'string', 'max:60'],
             'per_page' => ['nullable', 'integer', 'min:10', 'max:100'],
             'sort' => ['nullable', 'in:latest,severity'],
+            'escalated' => ['nullable', 'boolean'],
+            'id' => ['nullable', 'integer'],
         ]);
         $desk = DeskScope::lgaIds($request->user());
         $scope = fn (array $skip = []) => Incident::where('campaign_id', $request->user()->campaign_id)
@@ -65,10 +68,14 @@ class IncidentController extends Controller
             ->when(! in_array('status', $skip) ? $data['status'] ?? null : null, fn ($q, $s) => $q->where('status', $s))
             ->when(! in_array('type', $skip) ? $data['type'] ?? null : null, fn ($q, $t) => $q->where('type', $t))
             ->when($data['severity'] ?? null, fn ($q, $s) => $q->where('severity', $s))
+            // The escalation queue: what the call centre could not settle.
+            ->when($data['escalated'] ?? false, fn ($q) => $q->whereNotNull('escalated_at'))
+            ->when($data['id'] ?? null, fn ($q, $id) => $q->whereKey($id))
             ->when($data['search'] ?? null, fn ($q, $s) => $q->where(fn ($w) => $w->whereLike('description', "%{$s}%")
                 ->orWhereHas('pollingUnit', fn ($u) => $u->whereLike('code', "%{$s}%")->orWhereLike('name', "%{$s}%"))));
         $incidents = $scope()
-            ->with(['pollingUnit:id,code,name', 'user:id,name,code', 'videos:id,incident_id,duration_s,captured_at,completed_at'])
+            ->with(['pollingUnit:id,code,name', 'user:id,name,code', 'videos:id,incident_id,duration_s,captured_at,completed_at',
+                'manager:id,name', 'managerNotice:id,read_at', 'escalator:id,name,phone'])
             ->when(($data['sort'] ?? 'latest') === 'severity', fn ($q) => $q->orderByRaw("CASE severity WHEN 'high' THEN 0 WHEN 'medium' THEN 1 ELSE 2 END"))
             ->latest('id') // latest reported first
             ->paginate((int) ($data['per_page'] ?? 25));
@@ -77,6 +84,7 @@ class IncidentController extends Controller
         $incidents = $incidents->toArray() + ['counts' => [
             'types' => $scope(['type'])->selectRaw('type, COUNT(*) c')->groupBy('type')->pluck('c', 'type'),
             'status' => $scope(['status'])->selectRaw('status, COUNT(*) c')->groupBy('status')->pluck('c', 'status'),
+            'escalated_open' => $scope(['status'])->whereNotNull('escalated_at')->where('status', '!=', 'resolved')->count(),
         ]];
 
         return response()->json($incidents);
@@ -114,9 +122,41 @@ class IncidentController extends Controller
         ]) + ['updates' => $updates]);
         if ($incident->status === 'resolved') {
             $this->alerts->clear($incident->campaign_id, "incident:{$incident->id}");
+            app(IncidentEscalation::class)->standDown($incident->fresh(), $user);
         }
         $this->audit->log($user, 'incident.updated', $incident, $data, $request->ip());
 
         return response()->json($incident->fresh());
+    }
+
+    /**
+     * Up to the situation room and the LGA's incident manager: when somebody is in danger, the
+     * unit cannot open, two people dispute a result, or everything has been tried. Both why and
+     * what was already tried are required, so nobody has to make the same calls again.
+     */
+    public function escalate(Request $request, Incident $incident, IncidentEscalation $escalation): JsonResponse
+    {
+        $user = $request->user();
+        abort_unless($incident->campaign_id === $user->campaign_id, 404);
+        abort_unless($user->campaign->has(Feature::IncidentEscalation), 403, 'Escalating incidents is not turned on for this campaign.');
+        abort_unless(DeskScope::coversLga($user, $incident->pollingUnit?->ward?->lga_id), 403, 'This incident is not in the LGAs on your desk.');
+        $data = $request->validate(['reason' => ['required', 'string', 'max:500'], 'tried' => ['required', 'string', 'max:500']]);
+        $incident = $escalation->escalate($incident, $user, $data['reason'], $data['tried']);
+        $this->audit->log($user, 'incident.escalated', $incident, $data + ['manager_id' => $incident->manager_id], $request->ip());
+
+        return response()->json($incident->load(['manager:id,name', 'managerNotice:id,read_at', 'escalator:id,name,phone']));
+    }
+
+    /** What the incident manager said: written by them, or by whoever took their call. */
+    public function managerResponse(Request $request, Incident $incident, IncidentEscalation $escalation): JsonResponse
+    {
+        $user = $request->user();
+        abort_unless($incident->campaign_id === $user->campaign_id && $incident->escalated_at, 404);
+        abort_unless($incident->manager_id === $user->id || in_array($user->role, [Role::SituationRoom, Role::Dg, Role::Legal, Role::CallCentre, Role::CallCentreSupervisor], true), 403);
+        $data = $request->validate(['response' => ['required', 'string', 'max:2000']]);
+        $incident = $escalation->recordResponse($incident, $user, $data['response']);
+        $this->audit->log($user, 'incident.manager_response', $incident, [], $request->ip());
+
+        return response()->json($incident->load(['manager:id,name', 'managerNotice:id,read_at', 'escalator:id,name,phone']));
     }
 }

@@ -6,8 +6,19 @@ import Badge from '../../components/Badge.vue';
 import Icon from '../../components/Icon.vue';
 import { api } from '../../lib/api';
 import { useResource } from '../../lib/useResource';
+import { hasFeature } from '../../lib/session';
+import { toast } from '../../lib/toast';
 
 const rules = useResource(() => api.get('notification-rules'));
+// Incident managers by LGA (incident escalation feature): told in the app when an incident there is escalated.
+const managers = useResource(() => (hasFeature('incident_escalation') ? api.get('incident-managers') : Promise.resolve(null)));
+const setManager = async (lga, userId) => {
+    try {
+        managers.data.value = await api.put(`incident-managers/${lga.id}`, { user_id: userId ? Number(userId) : null });
+    } catch (e) {
+        toast({ title: e.firstError(), tone: 'bad' });
+    }
+};
 const d = computed(() => rules.data.value);
 const roleLabel = computed(() => Object.fromEntries((d.value?.roles ?? []).map((r) => [r.value, r.label])));
 const editing = ref(null);
@@ -117,6 +128,19 @@ const names = (list) => (list?.length ? list.map((r) => roleLabel.value[r] ?? r)
                         <div class="flex items-baseline gap-2.5"><span class="h-2 w-2 shrink-0 rounded-full" :class="d.sms_driver === 'log' ? 'bg-[#d99a00]' : 'bg-good'"></span><dt class="w-14 font-[620]">SMS</dt><dd class="text-ink-2">{{ d.sms_driver === 'log' ? 'Test mode, written to the log' : d.sms_driver.charAt(0).toUpperCase() + d.sms_driver.slice(1) }}</dd></div>
                         <div class="flex items-baseline gap-2.5"><span class="h-2 w-2 shrink-0 rounded-full" :class="['log', 'array'].includes(d.mail_driver) ? 'bg-[#d99a00]' : 'bg-good'"></span><dt class="w-14 font-[620]">Email</dt><dd class="text-ink-2">{{ ['log', 'array'].includes(d.mail_driver) ? 'Test mode, written to the log' : d.mail_driver.toUpperCase() }}</dd></div>
                     </dl>
+                </section>
+                <section v-if="managers.data.value" class="card p-5">
+                    <h2 class="card-title-ruled">Incident managers</h2>
+                    <p class="mb-3 text-[13px] text-ink-2">Told in the app when an incident in their LGA is escalated, and told to stand down when it's closed.</p>
+                    <ul class="max-h-[420px] overflow-y-auto">
+                        <li v-for="l in managers.data.value.lgas" :key="l.id" class="flex items-center gap-2 border-t border-rule py-2 first:border-t-0">
+                            <span class="w-28 shrink-0 truncate text-sm font-[620]">{{ l.name }}</span>
+                            <select class="field h-8 flex-1 text-[13px]" :value="l.manager?.id ?? ''" :aria-label="`Incident manager for ${l.name}`" @change="setManager(l, $event.target.value)">
+                                <option value="">Nobody yet</option>
+                                <option v-for="p in managers.data.value.people" :key="p.id" :value="p.id">{{ p.name }} ({{ p.role }})</option>
+                            </select>
+                        </li>
+                    </ul>
                 </section>
                 <section class="card p-5">
                     <h2 class="card-title-ruled">Test before election day</h2>

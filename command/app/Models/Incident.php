@@ -12,7 +12,8 @@ class Incident extends Model
 
     protected function casts(): array
     {
-        return ['media_paths' => 'array', 'updates' => 'array', 'occurred_at' => 'datetime'];
+        return ['media_paths' => 'array', 'updates' => 'array', 'occurred_at' => 'datetime', 'responded_at' => 'datetime',
+            'escalated_at' => 'datetime', 'manager_responded_at' => 'datetime', 'stood_down_at' => 'datetime'];
     }
 
     public function pollingUnit(): BelongsTo
@@ -29,5 +30,22 @@ class Incident extends Model
     public function videos(): HasMany
     {
         return $this->hasMany(VideoClip::class)->whereNotNull('completed_at')->orderBy('captured_at');
+    }
+
+    /** The LGA's incident manager told when it was escalated. */
+    public function manager(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'manager_id');
+    }
+
+    /** The in-app notice they were sent: read_at says whether it reached them. */
+    public function managerNotice(): BelongsTo
+    {
+        return $this->belongsTo(Notice::class, 'manager_notice_id');
+    }
+
+    public function escalator(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'escalated_by');
     }
 }

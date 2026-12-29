@@ -19,6 +19,7 @@ use App\Http\Controllers\Api\ElectionController;
 use App\Http\Controllers\Api\FieldAppController;
 use App\Http\Controllers\Api\IdTagController;
 use App\Http\Controllers\Api\IncidentController;
+use App\Http\Controllers\Api\IncidentManagerController;
 use App\Http\Controllers\Api\IrevEntryController;
 use App\Http\Controllers\Api\NavCountsController;
 use App\Http\Controllers\Api\NoticeController;
@@ -163,6 +164,7 @@ Route::prefix('v1')->group(function () {
             Route::get('results/{result}/photo', [ResultController::class, 'photo']);
             Route::get('units/{unit}/sheets', [ResultSheetController::class, 'forUnit']);
             Route::get('unit-problems', [UnitStatusController::class, 'problems']);
+            Route::post('incidents/{incident}/manager-response', [IncidentController::class, 'managerResponse']);
             Route::get('unit-status/summary', [UnitStatusController::class, 'summary']);
             Route::get('sheets/{sheet}/photo', [ResultSheetController::class, 'photo']);
             Route::get('structure', [StructureController::class, 'index']);
@@ -214,6 +216,7 @@ Route::prefix('v1')->group(function () {
         Route::middleware('role:situation_room,dg,legal,call_centre,call_centre_supervisor')->group(function () {
             Route::post('alerts/{alert}/claim', [AlertController::class, 'claim']);
             Route::post('unit-problems/{problem}/handled', [UnitStatusController::class, 'handle']);
+            Route::post('incidents/{incident}/escalate', [IncidentController::class, 'escalate']);
             Route::patch('alerts/{alert}', [AlertController::class, 'update']);
             Route::patch('incidents/{incident}', [IncidentController::class, 'update']);
         });
@@ -296,6 +299,8 @@ Route::prefix('v1')->group(function () {
             Route::post('users/{user}/reset-password', [UserController::class, 'resetPassword']);
             Route::post('users/{user}/reset-two-factor', [UserController::class, 'resetTwoFactor']);
             Route::put('users/{user}/lgas', [UserController::class, 'setLgas']);
+            Route::get('incident-managers', [IncidentManagerController::class, 'index']);
+            Route::put('incident-managers/{lga}', [IncidentManagerController::class, 'update']);
             Route::post('users/{user}/handover', [UserController::class, 'handover']);
             Route::get('notification-rules', [NoticeController::class, 'rules']);
             Route::patch('notification-rules/{rule}', [NoticeController::class, 'updateRule']);

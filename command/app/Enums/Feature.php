@@ -21,6 +21,7 @@ enum Feature: string
     case NetworkCoverage = 'network_coverage';
     case IdleSignOut = 'idle_sign_out';
     case CrashReports = 'crash_reports';
+    case IncidentEscalation = 'incident_escalation';
 
     public function label(): string
     {
@@ -38,6 +39,7 @@ enum Feature: string
             self::NetworkCoverage => 'Network coverage by unit',
             self::IdleSignOut => 'Sign out when left idle',
             self::CrashReports => 'Crash reports from phones',
+            self::IncidentEscalation => 'Escalate incidents to the incident manager',
         };
     }
 
@@ -57,6 +59,7 @@ enum Feature: string
             self::NetworkCoverage => 'Units are marked as having no, weak or good network, and readiness flags agents who must sign in before travelling.',
             self::IdleSignOut => 'The agent app signs out after 2 hours untouched and the dashboard after 30 minutes.',
             self::CrashReports => 'The agent app reports crashes when it has signal.',
+            self::IncidentEscalation => 'Escalating an incident asks why and what was tried, then notifies the LGA\'s incident manager in the app; closing it sends them a stand-down.',
         };
     }
 
