@@ -99,12 +99,18 @@ class Outbox extends ChangeNotifier {
   DateTime? lastAttempt;
 
   List<OutboxItem> get items => List.unmodifiable(_items);
-  List<OutboxItem> get waiting =>
+
+  /// What the agent is waiting on. Crash reports are sent too, but never shown or counted.
+  List<OutboxItem> get waiting => _items
+      .where((i) => i.status == OutboxStatus.waiting && i.kind != 'crash')
+      .toList();
+  List<OutboxItem> get _queued =>
       _items.where((i) => i.status == OutboxStatus.waiting).toList();
-  List<OutboxItem> get refused =>
-      _items.where((i) => i.status == OutboxStatus.refused).toList();
+  List<OutboxItem> get refused => _items
+      .where((i) => i.status == OutboxStatus.refused && i.kind != 'crash')
+      .toList();
   List<OutboxItem> get sent => _items
-      .where((i) => i.status == OutboxStatus.sent)
+      .where((i) => i.status == OutboxStatus.sent && i.kind != 'crash')
       .toList()
       .reversed
       .toList();
@@ -175,7 +181,7 @@ class Outbox extends ChangeNotifier {
       _again = true;
       return _current!;
     }
-    if (waiting.isEmpty) return Future.value();
+    if (_queued.isEmpty) return Future.value();
     return _current = _run();
   }
 
@@ -185,8 +191,8 @@ class Outbox extends ChangeNotifier {
     try {
       // Small records first: a result or an incident never waits behind a video.
       final queue = [
-        ...waiting.where((i) => i.kind != 'video'),
-        ...waiting.where((i) => i.kind == 'video'),
+        ..._queued.where((i) => i.kind != 'video'),
+        ..._queued.where((i) => i.kind == 'video'),
       ];
       for (final item in queue) {
         final dep = item.after == null ? null : byId(item.after!);

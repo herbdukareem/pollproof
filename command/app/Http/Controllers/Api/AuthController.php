@@ -150,7 +150,7 @@ class AuthController extends Controller
             'unit_steps' => $user->role === Role::Agent && $user->campaign?->has(Feature::UnitSteps) ? (object) UnitStatusController::stepsFor($user) : null,
             // How long the phone (field staff) or dashboard may sit untouched before signing itself out.
             'session_minutes' => $user->campaign?->has(Feature::IdleSignOut) ? ($user->role->isField() ? 120 : 30) : null,
-            'latest_build' => $user->role->isField() ? (fn ($b) => $b ? ['version' => $b['version'] ?? null, 'build' => $b['build'] ?? null] : null)(app(AgentAppBuild::class)->local()) : null,
+            'latest_build' => $user->role->isField() ? (fn ($b) => $b ? ['version' => $b['version'] ?? null, 'build' => is_numeric($b['build'] ?? null) ? (int) $b['build'] : null, 'url' => config('pollproof.app_download_url')] : null)(app(AgentAppBuild::class)->local()) : null,
             'tasks_open' => $user->role->isField() && $user->campaign?->has(Feature::AssignedTasks)
                 ? Incident::where('assigned_user_id', $user->id)->whereNull('responded_at')->count() : null,
         ]);

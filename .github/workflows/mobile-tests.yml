@@ -77,7 +77,7 @@ jobs:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-        run: flutter build apk --release --build-number=${{ github.run_number }} --dart-define=API_URL=${{ vars.POLLPROOF_API_URL || 'https://app.pollproof.online' }}
+        run: flutter build apk --release --build-number=${{ github.run_number }} --dart-define=BUILD_NUMBER=${{ github.run_number }} --dart-define=API_URL=${{ vars.POLLPROOF_API_URL || 'https://app.pollproof.online' }}
       - uses: actions/upload-artifact@v4
         with:
           name: pollproof-agent-apk

@@ -14,8 +14,11 @@ import 'outbox_screen.dart';
 /// Photo of the EC8A → figures → review and sign, for one [race]. With [correctionOf], the new
 /// record is a correction linked to the agent's current result; the first record never changes.
 class ResultFlow extends StatefulWidget {
-  const ResultFlow({super.key, this.correctionOf, this.race});
+  const ResultFlow({super.key, this.correctionOf, this.race, this.forUnit});
   final Map? correctionOf;
+
+  /// A unit in a ward supervisor's ward ({id, code, name}); null for an agent's own unit.
+  final Map<String, dynamic>? forUnit;
 
   /// The race this sheet is for (from /me races); null on a server without races.
   final Map? race;
@@ -30,6 +33,12 @@ class _ResultFlowState extends State<ResultFlow> {
   String? photoSha;
   final accredited = TextEditingController();
   final rejected = TextEditingController();
+  // Figures as written on the form (when the campaign checks them): registered and the two totals.
+  final registered = TextEditingController();
+  final writtenValid = TextEditingController();
+  final writtenCast = TextEditingController();
+  bool get formChecks => app.hasFeature('form_checks');
+  Map<String, dynamic> get unit => widget.forUnit ?? app.unit!;
   late final List<Map<String, dynamic>> ballot = app.ballotFor(widget.race);
   late final Map<String, TextEditingController> votes = {
     for (final p in ballot) p['code'] as String: TextEditingController(),
@@ -50,10 +59,31 @@ class _ResultFlowState extends State<ResultFlow> {
   int get totalValid => votes.values.fold(0, (s, c) => s + _n(c));
   int get totalCast => totalValid + _n(rejected);
   bool get overvote => accredited.text.isNotEmpty && totalCast > _n(accredited);
+  bool get overRegister =>
+      formChecks &&
+      registered.text.isNotEmpty &&
+      _n(accredited) > _n(registered);
+  bool get badArithmetic =>
+      formChecks &&
+      ((writtenValid.text.isNotEmpty && _n(writtenValid) != totalValid) ||
+          (writtenCast.text.isNotEmpty && _n(writtenCast) != totalCast));
+  bool get checksFail => overvote || overRegister || badArithmetic;
   bool get figuresComplete =>
       accredited.text.trim().isNotEmpty &&
       rejected.text.trim().isNotEmpty &&
-      votes.values.every((c) => c.text.trim().isNotEmpty);
+      votes.values.every((c) => c.text.trim().isNotEmpty) &&
+      (!formChecks ||
+          (registered.text.trim().isNotEmpty &&
+              writtenValid.text.trim().isNotEmpty &&
+              writtenCast.text.trim().isNotEmpty));
+  int? _opt(TextEditingController c) => c.text.trim().isEmpty ? null : _n(c);
+  Map<String, int?>? get form => formChecks
+      ? {
+          'registered': _opt(registered),
+          'total_cast': _opt(writtenCast),
+          'total_valid': _opt(writtenValid),
+        }
+      : null;
 
   Future<void> pick(ImageSource source) async {
     final x = await ImagePicker().pickImage(
@@ -102,7 +132,7 @@ class _ResultFlowState extends State<ResultFlow> {
     final v = {for (final e in votes.entries) e.key: _n(e.value)};
     final supersedes = correcting ? widget.correctionOf!['id'] as int : null;
     final canonical = Canonical.payload(
-      unit: app.unit!['code'],
+      unit: unit['code'],
       accredited: _n(accredited),
       rejected: _n(rejected),
       votes: v,
@@ -112,6 +142,7 @@ class _ResultFlowState extends State<ResultFlow> {
       capturedAt: capturedAt,
       supersedes: supersedes,
       election: raceCode,
+      form: form,
     );
     final signature = await app.key!.sign(canonical);
     fingerprint = Canonical.fingerprint(canonical);
@@ -120,7 +151,7 @@ class _ResultFlowState extends State<ResultFlow> {
       kind: 'result',
       path: 'results',
       title:
-          '${correcting ? 'Correction' : 'Result'} for ${app.unit!['code']}${severalRaces ? ' · $raceName' : ''}',
+          '${correcting ? 'Correction' : 'Result'} for ${unit['code']}${severalRaces ? ' · $raceName' : ''}',
       fields: {
         'device_id': app.deviceId,
         'signature': signature,
@@ -134,6 +165,13 @@ class _ResultFlowState extends State<ResultFlow> {
         'supersedes_id': supersedes,
         'correction_reason': correcting ? reason : null,
         'election': raceCode,
+        'polling_unit_id': widget.forUnit?['id'],
+        if (form != null) ...{
+          'registered': form!['registered'],
+          'written_total_valid': form!['total_valid'],
+          'written_total_cast': form!['total_cast'],
+          'as_written': checksFail && sheetSaysSo,
+        },
       },
       meta: {
         'fingerprint': fingerprint,
@@ -141,7 +179,7 @@ class _ResultFlowState extends State<ResultFlow> {
         'election': raceCode,
         'race': raceName,
         'sms': smsText(
-          app.unit!['code'],
+          unit['code'],
           _n(accredited),
           v,
           _n(rejected),
@@ -154,7 +192,7 @@ class _ResultFlowState extends State<ResultFlow> {
       kind: 'photo',
       path: 'results/{after.id}/photo',
       title:
-          'EC8A photo for ${app.unit!['code']}${severalRaces ? ' · $raceName' : ''}',
+          'EC8A photo for ${unit['code']}${severalRaces ? ' · $raceName' : ''}',
       after: result.id,
       files: [
         {
@@ -193,7 +231,7 @@ class _ResultFlowState extends State<ResultFlow> {
           step == 3
               ? 'Done'
               : correcting
-              ? 'Correction · ${app.unit?['code']}'
+              ? 'Correction · ${unit['code']}'
               : ['Capture the EC8A', 'Enter figures', 'Review and sign'][step],
         ),
         automaticallyImplyLeading: step != 3,
@@ -381,6 +419,15 @@ class _ResultFlowState extends State<ResultFlow> {
     SectionCard(
       child: Column(
         children: [
+          if (formChecks) ...[
+            _num(
+              'Registered voters',
+              registered,
+              sub: 'As written on the form',
+              key: const Key('registered'),
+            ),
+            const Divider(),
+          ],
           _num('Accredited voters', accredited, key: const Key('accredited')),
           const Divider(),
           for (final p in ballot)
@@ -394,6 +441,21 @@ class _ResultFlowState extends State<ResultFlow> {
             ),
           const Divider(),
           _num('Rejected ballots', rejected, key: const Key('rejected')),
+          if (formChecks) ...[
+            const Divider(),
+            _num(
+              'Total valid votes',
+              writtenValid,
+              sub: 'As written on the form',
+              key: const Key('written-valid'),
+            ),
+            _num(
+              'Total votes cast',
+              writtenCast,
+              sub: 'As written on the form',
+              key: const Key('written-cast'),
+            ),
+          ],
         ],
       ),
     ),
@@ -429,7 +491,33 @@ class _ResultFlowState extends State<ResultFlow> {
       ),
     ),
     const SizedBox(height: 12),
-    if (figuresComplete && !overvote)
+    if (figuresComplete && !overvote && (overRegister || badArithmetic)) ...[
+      InfoBox(
+        [
+          if (overRegister)
+            'Accredited (${_n(accredited)}) is more than registered (${_n(registered)}).',
+          if (badArithmetic)
+            "The totals written on the form don't match the party figures ($totalValid valid, $totalCast cast).",
+          'Check each figure against the EC8A.',
+        ].join(' '),
+        title: 'The form does not add up',
+        tone: 'bad',
+        icon: Icons.warning_amber,
+      ),
+      CheckboxListTile(
+        value: sheetSaysSo,
+        onChanged: (v) => setState(() => sheetSaysSo = v ?? false),
+        controlAffinity: ListTileControlAffinity.leading,
+        contentPadding: EdgeInsets.zero,
+        title: const Text(
+          'The form really says this: submit as written',
+          style: TextStyle(fontWeight: FontWeight.w700),
+        ),
+        subtitle: const Text(
+          "Don't change a figure to get past this. The situation room reviews it against the photo.",
+        ),
+      ),
+    ] else if (figuresComplete && !overvote)
       InfoBox(
         'Votes cast ($totalCast) do not exceed accredited voters (${_n(accredited)}).',
         title: 'Totals check out.',
@@ -460,7 +548,7 @@ class _ResultFlowState extends State<ResultFlow> {
     const SizedBox(height: 14),
     FilledButton(
       key: const Key('to-review'),
-      onPressed: figuresComplete && (!overvote || sheetSaysSo)
+      onPressed: figuresComplete && (!checksFail || sheetSaysSo)
           ? () {
               setState(() => step = 2);
               locate();
@@ -471,13 +559,13 @@ class _ResultFlowState extends State<ResultFlow> {
   ];
 
   List<Widget> _review() {
-    final d = fix == null || app.unit?['latitude'] == null
+    final d = fix == null || unit['latitude'] == null
         ? null
         : Geo.distance(
             fix!.latitude,
             fix!.longitude,
-            (app.unit!['latitude'] as num).toDouble(),
-            (app.unit!['longitude'] as num).toDouble(),
+            (unit['latitude'] as num).toDouble(),
+            (unit['longitude'] as num).toDouble(),
           );
     return [
       SectionCard(
@@ -487,7 +575,7 @@ class _ResultFlowState extends State<ResultFlow> {
             Row(
               children: [
                 Text(
-                  '${app.unit?['code']} result',
+                  '${unit['code']} result',
                   style: const TextStyle(
                     fontWeight: FontWeight.w800,
                     fontSize: 16,
@@ -530,7 +618,7 @@ class _ResultFlowState extends State<ResultFlow> {
               fix != null
                   ? (d == null
                         ? 'Accuracy ${fix!.accuracy.round()} m'
-                        : '$d m from ${app.unit?['code']}')
+                        : '$d m from ${unit['code']}')
                   : fixError != null
                   ? 'Not available'
                   : 'Finding…',
@@ -622,7 +710,7 @@ class _ResultFlowState extends State<ResultFlow> {
             Text(
               refused
                   ? item.error ?? ''
-                  : '${app.unit?['code']} is locked in. You can leave the app; it will finish sending on its own.',
+                  : '${unit['code']} is locked in. You can leave the app; it will finish sending on its own.',
               textAlign: TextAlign.center,
               style: const TextStyle(color: C.ink2, fontSize: 15),
             ),

@@ -7,6 +7,7 @@ import '../core/app_state.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
 import '../widgets/logo.dart';
+import 'field_two.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
@@ -219,6 +220,19 @@ class _LoginScreenState extends State<LoginScreen> {
                 ),
               ],
             ),
+          ),
+          const SizedBox(height: 14),
+          OutlinedButton.icon(
+            onPressed: () => Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => const CodeLoginScreen()),
+            ),
+            style: OutlinedButton.styleFrom(
+              foregroundColor: Colors.white,
+              side: const BorderSide(color: Color(0xFF5A6B8C)),
+            ),
+            icon: const Icon(Icons.qr_code_2),
+            label: const Text('I have a code slip or a password'),
           ),
           const SizedBox(height: 20),
           const Text(

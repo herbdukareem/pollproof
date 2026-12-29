@@ -7,6 +7,8 @@ import '../core/geo.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
 import '../widgets/logo.dart';
+import 'field_two.dart';
+import 'result_flow.dart';
 import 'video_screen.dart';
 import 'incident.dart';
 import 'messages.dart';
@@ -272,6 +274,39 @@ class _SupervisorHomeState extends State<SupervisorHome> {
     );
   }
 
+  /// A ward supervisor sends the result for a unit in the ward. If the agent has also sent one,
+  /// the first counts and the second is held for the situation room; that is not an accusation.
+  Future<void> _fileFor(Map<String, dynamic> unit) async {
+    final races = app.races;
+    Map<String, dynamic>? race = races.isEmpty ? null : races.first;
+    if (races.length > 1) {
+      race = await showModalBottomSheet<Map<String, dynamic>>(
+        context: context,
+        builder: (ctx) => SafeArea(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (final r in races)
+                ListTile(
+                  leading: RaceTag(r['type'] as String?, size: 28),
+                  title: Text('${r['name']}'),
+                  onTap: () => Navigator.pop(ctx, r),
+                ),
+            ],
+          ),
+        ),
+      );
+      if (race == null) return;
+    }
+    if (!mounted) return;
+    await Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => ResultFlow(race: race, forUnit: unit),
+      ),
+    );
+  }
+
   List<Widget> _agents(
     List<Map<String, dynamic>> rows,
     List<Map<String, dynamic>> reserves,
@@ -280,7 +315,21 @@ class _SupervisorHomeState extends State<SupervisorHome> {
     rows.sort(
       (a, b) => (order[a['status']] ?? 9).compareTo(order[b['status']] ?? 9),
     );
+    final canFile =
+        app.role == 'ward_supervisor' && app.hasFeature('supervisor_filing');
     return [
+      const UpdateBanner(),
+      if (app.hasFeature('assigned_tasks') && app.tasksOpen > 0) ...[
+        FilledButton.icon(
+          onPressed: () => Navigator.push(
+            context,
+            MaterialPageRoute(builder: (_) => const TasksScreen()),
+          ),
+          icon: const Icon(Icons.assignment_outlined),
+          label: Text('${app.tasksOpen} sent to you to check'),
+        ),
+        const SizedBox(height: 12),
+      ],
       for (final a in rows)
         Card(
           margin: const EdgeInsets.only(bottom: 8),
@@ -301,6 +350,14 @@ class _SupervisorHomeState extends State<SupervisorHome> {
                   'outside_area' => const Pill.warn('To confirm'),
                   _ => const Pill.neutral('Reserve'),
                 },
+                if (canFile && a['polling_unit'] != null)
+                  IconButton(
+                    icon: const Icon(Icons.fact_check_outlined, color: C.navy),
+                    tooltip: 'Send this unit\'s result',
+                    onPressed: () => _fileFor(
+                      Map<String, dynamic>.from(a['polling_unit'] as Map),
+                    ),
+                  ),
                 if (a['phone'] != null)
                   IconButton(
                     icon: const Icon(Icons.call, color: C.good),

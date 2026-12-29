@@ -7,6 +7,7 @@ import '../widgets/common.dart';
 import '../widgets/logo.dart';
 import 'checkin.dart';
 import 'fallback.dart';
+import 'field_two.dart';
 import 'video_screen.dart';
 import 'incident.dart';
 import 'messages.dart';
@@ -99,6 +100,15 @@ class _AgentHomeState extends State<AgentHome> {
           ? 'Uploads by itself when data returns'
           : 'Sent with the result';
 
+      // Polling-unit status taps and sheet photos (when the campaign has turned them on).
+      final steps = currentSteps(app);
+      final stepsOn = app.hasFeature('unit_steps') && unit != null;
+      final sheetPhotosOn = app.hasFeature('sheet_photos') && unit != null;
+      final photographed = {
+        for (final i in app.outbox.items.where((i) => i.kind == 'sheet'))
+          i.meta['election'],
+      }.length;
+      final ballots = app.races.isEmpty ? 1 : app.races.length;
       final tasks = [
         (
           Icons.where_to_vote_outlined,
@@ -108,6 +118,17 @@ class _AgentHomeState extends State<AgentHome> {
           checkedIn ? null : () => go(const CheckInScreen()),
           null,
         ),
+        if (stepsOn)
+          (
+            Icons.timeline_outlined,
+            'Polling unit status',
+            steps.values.contains(false)
+                ? '${steps.length} of ${unitSteps.length} tapped · a No was sent'
+                : '${steps.length} of ${unitSteps.length} tapped',
+            steps.length == unitSteps.length,
+            () => go(const UnitStatusScreen()),
+            null,
+          ),
         // One result sheet per race on the unit's ballot.
         for (final sh in sheets)
           (
@@ -135,6 +156,15 @@ class _AgentHomeState extends State<AgentHome> {
           null,
           null,
         ),
+        if (sheetPhotosOn)
+          (
+            Icons.collections_outlined,
+            'Photograph every sheet',
+            '$photographed of $ballots ballot${ballots == 1 ? '' : 's'} photographed',
+            photographed >= ballots,
+            () => go(const SheetsScreen()),
+            null,
+          ),
         (
           Icons.report_outlined,
           'Report incidents',
@@ -259,6 +289,23 @@ class _AgentHomeState extends State<AgentHome> {
                         step: step,
                         onTap: () =>
                             go(OnboardingScreen(onboarding: onboarding ?? {})),
+                      ),
+                      const SizedBox(height: 14),
+                    ],
+                    const UpdateBanner(),
+                    if (app.hasFeature('assigned_tasks') &&
+                        app.tasksOpen > 0) ...[
+                      InfoBox(
+                        'Open it, do what it asks, and say what you found.',
+                        title:
+                            '${app.tasksOpen} thing${app.tasksOpen == 1 ? '' : 's'} sent to you to check',
+                        tone: 'warn',
+                        icon: Icons.assignment_outlined,
+                      ),
+                      const SizedBox(height: 8),
+                      FilledButton(
+                        onPressed: () => go(const TasksScreen()),
+                        child: const Text('Assigned to me'),
                       ),
                       const SizedBox(height: 14),
                     ],

@@ -4,6 +4,8 @@ import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
 
+import 'version.dart';
+
 /// A request the server answered and refused (validation, permissions). Retrying won't help.
 class ApiException implements Exception {
   ApiException(this.status, this.message, [this.errors = const {}, this.body]);
@@ -57,6 +59,7 @@ class Api {
 
   Map<String, String> get _headers => {
     'Accept': 'application/json',
+    'X-App-Version': appVersion,
     if (token != null) 'Authorization': 'Bearer $token',
   };
 
