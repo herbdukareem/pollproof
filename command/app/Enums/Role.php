@@ -14,6 +14,9 @@ enum Role: string
     case WardSupervisor = 'ward_supervisor';
     case Agent = 'agent';
     case CollationAgent = 'collation_agent';
+    case CallCentre = 'call_centre';
+    case CallCentreSupervisor = 'call_centre_supervisor';
+    case Display = 'display';
 
     /** Roles that sign in to the mobile app with a phone OTP. */
     public function label(): string
@@ -29,6 +32,9 @@ enum Role: string
             self::WardSupervisor => 'Ward Supervisor',
             self::Agent => 'Polling Unit Agent',
             self::CollationAgent => 'Collation Agent',
+            self::CallCentre => 'Call Centre',
+            self::CallCentreSupervisor => 'Call Centre Supervisor',
+            self::Display => 'Wall Display',
         };
     }
 
@@ -37,9 +43,15 @@ enum Role: string
         return in_array($this, [self::Agent, self::CollationAgent, self::WardSupervisor, self::LgaSupervisor], true);
     }
 
+    /** Command-room roles that work only the LGAs given to them, once desks by LGA are on. */
+    public function isDesk(): bool
+    {
+        return $this === self::CallCentre;
+    }
+
     /** Roles allowed to see agent phone numbers. */
     public function canSeePhones(): bool
     {
-        return in_array($this, [self::Dg, self::SituationRoom, self::LgaSupervisor, self::WardSupervisor], true);
+        return in_array($this, [self::Dg, self::SituationRoom, self::LgaSupervisor, self::WardSupervisor, self::CallCentre, self::CallCentreSupervisor], true);
     }
 }

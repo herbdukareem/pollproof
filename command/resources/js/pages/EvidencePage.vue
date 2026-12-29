@@ -37,6 +37,8 @@ const parties = computed(() => Object.keys(current.value?.votes ?? {}));
 const irevTone = { match: 'good', differs: 'bad', no_result: 'warn', not_on_irev: 'bad' };
 const irevLabel = { match: 'Matches our result', differs: 'Differs from our result', no_result: 'We have no result to compare', not_on_irev: 'Not on IReV' };
 const printPack = () => window.print();
+// Photographs of each ballot's result sheet (sheet photos feature); the first of each is kept on a retake.
+const sheets = useResource(() => api.get(`units/${route.params.id}/sheets`).then((r) => r.data));
 
 /** Every recorded event for the unit, in time order. */
 const timeline = computed(() => {
@@ -129,6 +131,17 @@ const headline = computed(() => {
 
         <section v-if="current" class="card mb-4 p-5">
             <ResultFlags :result-id="current.id" @changed="pack.load" />
+        </section>
+
+        <section v-if="sheets.data.value?.length" class="card mb-4 p-5">
+            <h2 class="card-title-ruled">Sheet photos from this unit</h2>
+            <p class="mb-3 text-[13px] text-ink-2">Evidence beside each result, never counted as one. When a sheet was photographed again, the first photo is kept.</p>
+            <div class="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+                <figure v-for="s in sheets.data.value" :key="s.id">
+                    <a :href="s.url" target="_blank" rel="noopener" class="block overflow-hidden rounded-lg bg-[#e6e9ee]"><img :src="s.url" :alt="`${s.form} for ${s.election?.name}`" class="h-56 w-full object-contain" loading="lazy" /></a>
+                    <figcaption class="mt-1.5 text-[13px] text-ink-2"><b class="font-[620] text-ink">{{ s.election?.name }}, {{ s.form }}</b><template v-if="s.retake_of_id"> (retake<template v-if="s.retake_reason">: {{ s.retake_reason }}</template>)</template>. Taken {{ dateTime(s.captured_at) }} by {{ s.by?.name }}.</figcaption>
+                </figure>
+            </div>
         </section>
 
         <!-- Videos recorded at the unit: every race's, since one announcement often covers several sheets. -->

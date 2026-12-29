@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Enums\Feature;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -45,6 +46,34 @@ class Campaign extends Model
     public function notificationRules(): HasMany
     {
         return $this->hasMany(NotificationRule::class);
+    }
+
+    public function featureSwitches(): HasMany
+    {
+        return $this->hasMany(CampaignFeature::class);
+    }
+
+    /** @var array<string, bool>|null the switches, read once per model instance */
+    private ?array $featuresOn = null;
+
+    /** Whether a feature from the integration plan is turned on. Every feature is off until the DG turns it on. */
+    public function has(Feature $feature): bool
+    {
+        $this->featuresOn ??= $this->featureSwitches()->pluck('enabled', 'feature')->map(fn ($on) => (bool) $on)->all();
+
+        return $this->featuresOn[$feature->value] ?? false;
+    }
+
+    /** @return list<string> the features turned on */
+    public function featuresOn(): array
+    {
+        return array_values(array_map(fn (Feature $f) => $f->value, array_filter(Feature::cases(), fn (Feature $f) => $this->has($f))));
+    }
+
+    public function setFeature(Feature $feature, bool $enabled, ?User $by = null): void
+    {
+        $this->featureSwitches()->updateOrCreate(['feature' => $feature->value], ['enabled' => $enabled, 'changed_by' => $by?->id]);
+        $this->featuresOn = null;
     }
 
     /** After the freeze date the polling-unit list, roster and supervisors can no longer be changed. */

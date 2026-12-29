@@ -8,6 +8,7 @@ use App\Models\ResultFlag;
 use App\Models\ResultSubmission;
 use App\Services\AuditLogger;
 use App\Services\Races;
+use App\Services\ResultDecisions;
 use App\Services\ResultRecorder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -46,6 +47,11 @@ class ResultController extends Controller
             'supersedes_id' => ['nullable', 'integer'],
             'correction_reason' => ['required_with:supersedes_id', 'nullable', 'string', 'max:255'],
             'election' => ['nullable', 'string', 'max:12'],
+            // Figures written on the EC8A beyond the votes (agent app 2.0). Older apps send none.
+            'registered' => ['nullable', 'integer', 'min:0'],
+            'written_total_valid' => ['nullable', 'integer', 'min:0'],
+            'written_total_cast' => ['nullable', 'integer', 'min:0'],
+            'as_written' => ['nullable', 'boolean'],
         ]);
 
         $device = Device::where('id', $data['device_id'])->where('user_id', $user->id)->first();
@@ -75,9 +81,13 @@ class ResultController extends Controller
             supersedesId: $data['supersedes_id'] ?? null,
             correctionReason: $data['correction_reason'] ?? null,
             raceSigned: filled($data['election'] ?? null),
+            registered: isset($data['registered']) ? (int) $data['registered'] : null,
+            writtenTotalValid: isset($data['written_total_valid']) ? (int) $data['written_total_valid'] : null,
+            writtenTotalCast: isset($data['written_total_cast']) ? (int) $data['written_total_cast'] : null,
+            asWritten: (bool) ($data['as_written'] ?? false),
         );
         if ($result->wasRecentlyCreated) {
-            $this->audit->log($user, $result->supersedes_id ? 'result.corrected' : 'result.submitted', $result, ['payload_hash' => $result->payload_hash], $request->ip());
+            $this->audit->log($user, $result->held ? 'result.held' : ($result->supersedes_id ? 'result.corrected' : 'result.submitted'), $result, ['payload_hash' => $result->payload_hash], $request->ip());
         }
 
         return response()->json($this->present($result), $result->wasRecentlyCreated ? 201 : 200);
@@ -118,7 +128,7 @@ class ResultController extends Controller
         $data = $request->validate([
             'search' => ['nullable', 'string', 'max:60'],
             'lga_id' => ['nullable', 'integer'],
-            'kind' => ['nullable', 'in:flagged,corrections,review_flagged'],
+            'kind' => ['nullable', 'in:flagged,corrections,review_flagged,form'],
             'per_page' => ['nullable', 'integer', 'min:5', 'max:100'],
         ]);
         $race = Races::fromRequest($request, allowAll: true);
@@ -133,6 +143,7 @@ class ResultController extends Controller
             ->when(($data['kind'] ?? null) === 'flagged', fn ($q) => $q->whereJsonContains('flags', 'overvote'))
             ->when(($data['kind'] ?? null) === 'corrections', fn ($q) => $q->whereNotNull('supersedes_id'))
             ->when(($data['kind'] ?? null) === 'review_flagged', fn ($q) => $q->whereHas('reviewFlags', fn ($f) => $f->where('status', ResultFlag::OPEN)))
+            ->when(($data['kind'] ?? null) === 'form', fn ($q) => $this->failedFormChecks($q))
             ->with(['pollingUnit.ward.lga', 'votes.party', 'user:id,name,code', 'election:id,name,code,type'])
             ->withCount(['reviewFlags as open_flags' => fn ($f) => $f->where('status', ResultFlag::OPEN)])
             ->orderByRaw("CASE WHEN JSON_CONTAINS(flags, '\"overvote\"') THEN 0 ELSE 1 END")
@@ -145,7 +156,74 @@ class ResultController extends Controller
             'flagged' => $base()->whereJsonContains('flags', 'overvote')->count(),
             'corrections' => $base()->whereNotNull('supersedes_id')->count(),
             'review_flagged' => $base()->whereHas('reviewFlags', fn ($f) => $f->where('status', ResultFlag::OPEN))->count(),
+            'form' => $this->failedFormChecks($base())->count(),
+            'disputed' => ResultSubmission::where('campaign_id', $request->user()->campaign_id)->when($race, fn ($q) => $q->where('election_id', $race->id))->where('held', true)->whereNull('decision')->count(),
         ]]);
+    }
+
+    /** Results whose figures failed a check against the form: over the register, bad arithmetic or impossible. */
+    private function failedFormChecks($query)
+    {
+        return $query->where(fn ($q) => $q->whereJsonContains('flags', 'over_register')->orWhereJsonContains('flags', 'arithmetic')->orWhereJsonContains('flags', 'implausible'));
+    }
+
+    /** Units filed twice: each held filing beside the result standing for that unit, oldest first. */
+    public function disputes(Request $request): JsonResponse
+    {
+        $race = Races::fromRequest($request, allowAll: true);
+        $held = ResultSubmission::where('campaign_id', $request->user()->campaign_id)
+            ->when($race, fn ($q) => $q->where('election_id', $race->id))
+            ->where('held', true)->whereNull('decision')
+            ->with(['pollingUnit.ward.lga', 'votes.party', 'user:id,name,code', 'election:id,name,code,type'])
+            ->orderBy('created_at')->limit(200)->get();
+        $standing = ResultSubmission::where('is_current', true)
+            ->whereIn('polling_unit_id', $held->pluck('polling_unit_id'))
+            ->with(['votes.party', 'user:id,name,code'])->get()
+            ->keyBy(fn ($r) => "{$r->polling_unit_id}:{$r->election_id}");
+
+        return response()->json(['data' => $held->map(fn ($h) => [
+            'held' => $this->present($h),
+            'standing' => ($s = $standing->get("{$h->polling_unit_id}:{$h->election_id}")) ? $this->present($s) : null,
+        ])->values()]);
+    }
+
+    /** Settle a unit filed twice: keep the standing result, use the held one, or enter what the photographed form says. */
+    public function decide(Request $request, ResultSubmission $result, ResultDecisions $decisions): JsonResponse
+    {
+        $user = $request->user();
+        abort_unless($result->campaign_id === $user->campaign_id, 404);
+        $result->election->abortIfDeclared();
+        $data = $request->validate([
+            'action' => ['required', 'in:keep,use_held,enter'],
+            'reason' => ['required', 'string', 'max:500'],
+            'votes' => ['required_if:action,enter', 'array'],
+            'votes.*' => ['integer', 'min:0'],
+            'accredited' => ['required_if:action,enter', 'integer', 'min:0'],
+            'rejected' => ['required_if:action,enter', 'integer', 'min:0'],
+            'registered' => ['nullable', 'integer', 'min:0'],
+        ]);
+        $outcome = match ($data['action']) {
+            'keep' => $decisions->keep($result, $user, $data['reason']),
+            'use_held' => $decisions->useHeld($result, $user, $data['reason']),
+            'enter' => $decisions->enter($result, $user, $data['reason'], $data),
+        };
+        $this->audit->log($user, 'result.dispute_decided', $result, ['action' => $data['action'], 'reason' => $data['reason'], 'now_counting' => $outcome->id], $request->ip());
+
+        return response()->json($this->present($outcome));
+    }
+
+    /** Take a result out of the totals because its figures cannot be right, or count it again. */
+    public function setAside(Request $request, ResultSubmission $result, ResultDecisions $decisions): JsonResponse
+    {
+        $user = $request->user();
+        abort_unless($result->campaign_id === $user->campaign_id, 404);
+        $result->election->abortIfDeclared();
+        $data = $request->validate(['reason' => ['required', 'string', 'max:500'], 'restore' => ['nullable', 'boolean']]);
+        $restore = (bool) ($data['restore'] ?? false);
+        $outcome = $restore ? $decisions->restore($result, $user, $data['reason']) : $decisions->setAside($result, $user, $data['reason']);
+        $this->audit->log($user, $restore ? 'result.restored' : 'result.set_aside', $result, ['reason' => $data['reason']], $request->ip());
+
+        return response()->json($this->present($outcome));
     }
 
     public function show(Request $request, ResultSubmission $result): JsonResponse
@@ -189,7 +267,7 @@ class ResultController extends Controller
 
         return [
             'id' => $r->id,
-            'election' => ['id' => $r->election->id, 'name' => $r->election->name, 'code' => $r->election->code],
+            'election' => ['id' => $r->election->id, 'name' => $r->election->name, 'code' => $r->election->code, 'type' => $r->election->type],
             'polling_unit' => ['id' => $r->pollingUnit->id, 'code' => $r->pollingUnit->code, 'name' => $r->pollingUnit->name, 'ward' => $r->pollingUnit->ward->name, 'lga' => $r->pollingUnit->ward->lga->name],
             'agent' => $r->relationLoaded('user') ? $r->user?->only(['id', 'name', 'code']) : null,
             'channel' => $r->channel,
@@ -211,6 +289,16 @@ class ResultController extends Controller
             'received_at' => $r->created_at,
             'review_note' => $r->review_note,
             'open_flags' => (int) ($r->open_flags ?? $r->reviewFlags()->where('status', ResultFlag::OPEN)->count()),
+            'registered' => $r->registered,
+            'written_total_valid' => $r->written_total_valid,
+            'written_total_cast' => $r->written_total_cast,
+            'as_written' => (bool) $r->as_written,
+            'held' => (bool) $r->held,
+            'filed_by' => $r->filed_by ? $r->filedBy?->only(['id', 'name']) : null,
+            'decision' => $r->decision,
+            'decided_by' => $r->decided_by ? $r->decidedBy?->only(['id', 'name']) : null,
+            'decided_at' => $r->decided_at,
+            'decision_reason' => $r->decision_reason,
         ];
     }
 }

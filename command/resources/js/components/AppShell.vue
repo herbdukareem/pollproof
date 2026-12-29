@@ -8,16 +8,20 @@ import VoiceButton from './VoiceButton.vue';
 import AgentAppButton from './AgentAppButton.vue';
 import RaceSwitcher from './RaceSwitcher.vue';
 import AssistantPanel from './AssistantPanel.vue';
+import DeskResultModal from './DeskResultModal.vue';
 import { ASSISTANT_ROLES, assistant } from '../lib/assistant';
 import Toaster from './Toaster.vue';
 import { toast } from '../lib/toast';
-import { session, signOut } from '../lib/session';
+import { hasFeature, hasRole, session, signOut } from '../lib/session';
 import { itemForPath, sectionsFor } from '../lib/nav';
 import { page } from '../lib/page';
 import { api } from '../lib/api';
 import { byId, loadRaces, races, selectRace, today } from '../lib/races';
 
 const route = useRoute();
+// The + button: type a result an agent reads out over the phone (Admin, Campaign, New features).
+const canTakeDown = computed(() => hasFeature('desk_results') && hasRole('data_officer', 'situation_room', 'dg', 'call_centre', 'call_centre_supervisor'));
+const takingDown = ref(false);
 const router = useRouter();
 const open = ref(false);
 const menu = ref(false);
@@ -286,6 +290,16 @@ async function logout() {
             </main>
             <Toaster />
             <AssistantPanel v-if="canAsk" />
+            <template v-if="canTakeDown">
+                <button
+                    type="button"
+                    class="fixed right-5 bottom-5 z-[55] grid h-14 w-14 place-items-center rounded-full bg-action text-white shadow-[0_10px_28px_-8px_rgba(194,65,12,0.6)] hover:bg-action-dark focus-visible:ring-4 focus-visible:ring-action/30 focus-visible:outline-none print:hidden"
+                    title="Take down a result by phone"
+                    aria-label="Take down a result by phone"
+                    @click="takingDown = true"
+                ><Icon name="plus" :size="24" /></button>
+                <DeskResultModal :open="takingDown" @close="takingDown = false" />
+            </template>
         </div>
     </div>
 </template>

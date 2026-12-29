@@ -143,6 +143,8 @@ class AuthController extends Controller
             ] : null,
             'supervisor' => $this->supervisorFor($user),
             'today' => $user->role === Role::Agent ? $this->agentToday($user) : null,
+            // The integration plan's features this campaign has turned on; apps before 2.0 ignore it.
+            'features' => $user->campaign?->featuresOn() ?? [],
         ]);
     }
 

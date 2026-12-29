@@ -13,6 +13,7 @@ use App\Http\Controllers\Api\CampaignController;
 use App\Http\Controllers\Api\CheckInController;
 use App\Http\Controllers\Api\CloseoutController;
 use App\Http\Controllers\Api\CollationEntryController;
+use App\Http\Controllers\Api\DeskResultController;
 use App\Http\Controllers\Api\DeviceController;
 use App\Http\Controllers\Api\ElectionController;
 use App\Http\Controllers\Api\IdTagController;
@@ -26,6 +27,7 @@ use App\Http\Controllers\Api\PollingUnitController;
 use App\Http\Controllers\Api\ReadinessController;
 use App\Http\Controllers\Api\ResultController;
 use App\Http\Controllers\Api\ResultFlagController;
+use App\Http\Controllers\Api\ResultSheetController;
 use App\Http\Controllers\Api\RosterController;
 use App\Http\Controllers\Api\SetupController;
 use App\Http\Controllers\Api\SmsWebhookController;
@@ -83,6 +85,7 @@ Route::prefix('v1')->group(function () {
             Route::post('results/{result}/photo', [ResultController::class, 'attachPhoto']);
         });
         Route::middleware('role:agent,collation_agent,ward_supervisor,lga_supervisor')->post('incidents', [IncidentController::class, 'store']);
+        Route::middleware(['role:agent,ward_supervisor', 'throttle:120,1'])->post('sheets', [ResultSheetController::class, 'store']);
         // Videos from the field, sent in 1 MB pieces that resume after a dropped connection.
         Route::middleware(['role:agent,collation_agent,ward_supervisor,lga_supervisor', 'throttle:600,1'])->group(function () {
             Route::post('videos', [VideoClipController::class, 'store']);
@@ -139,6 +142,8 @@ Route::prefix('v1')->group(function () {
             Route::get('collation-entries', [CollationEntryController::class, 'index']);
             Route::get('results/{result}', [ResultController::class, 'show']);
             Route::get('results/{result}/photo', [ResultController::class, 'photo']);
+            Route::get('units/{unit}/sheets', [ResultSheetController::class, 'forUnit']);
+            Route::get('sheets/{sheet}/photo', [ResultSheetController::class, 'photo']);
             Route::get('structure', [StructureController::class, 'index']);
         });
 
@@ -162,6 +167,9 @@ Route::prefix('v1')->group(function () {
             Route::get('results-queue', [ResultController::class, 'queue']);
             Route::post('results/{result}/approve', [ResultController::class, 'approve']);
             Route::post('results/{result}/send-back', [ResultController::class, 'sendBack']);
+            Route::get('results-disputes', [ResultController::class, 'disputes']);
+            Route::post('results/{result}/decide', [ResultController::class, 'decide']);
+            Route::post('results/{result}/set-aside', [ResultController::class, 'setAside']);
         });
 
         // Flags on results: raised and discussed by reviewers, the situation room, legal and the DG
@@ -175,6 +183,11 @@ Route::prefix('v1')->group(function () {
         // Data entry
         Route::middleware('role:data_officer,collation_agent,situation_room,dg')->post('collation-entries', [CollationEntryController::class, 'store']);
         Route::middleware('role:data_officer,situation_room,dg')->post('irev-entries', [IrevEntryController::class, 'store']);
+        // Results read out over the phone and typed on the dashboard
+        Route::middleware('role:data_officer,situation_room,dg,call_centre,call_centre_supervisor')->group(function () {
+            Route::get('desk-results/units', [DeskResultController::class, 'units']);
+            Route::post('desk-results', [DeskResultController::class, 'store']);
+        });
 
         // Situation room
         Route::middleware('role:situation_room,dg,legal')->group(function () {
@@ -248,6 +261,7 @@ Route::prefix('v1')->group(function () {
             Route::delete('elections/{election}/parties/{party}/photo', [ElectionController::class, 'removePhoto']);
             Route::get('campaign', [CampaignController::class, 'show']);
             Route::patch('campaign', [CampaignController::class, 'update']);
+            Route::patch('campaign/features/{feature}', [CampaignController::class, 'setFeature']);
             Route::post('parties', [CampaignController::class, 'storeParty']);
             Route::patch('parties/{party}', [CampaignController::class, 'updateParty']);
             Route::delete('parties/{party}', [CampaignController::class, 'destroyParty']);

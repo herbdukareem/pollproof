@@ -56,6 +56,11 @@ export async function signOut() {
     }
 }
 
+/** Whether the campaign has turned on a feature from the integration plan (Admin, Campaign, New features). */
+export function hasFeature(key) {
+    return !!session.user?.features?.includes(key);
+}
+
 export function hasRole(...roles) {
     return !!session.user && roles.includes(session.user.role);
 }

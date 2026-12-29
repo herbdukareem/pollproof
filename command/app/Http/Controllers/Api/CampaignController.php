@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api;
 
+use App\Enums\Feature;
 use App\Http\Controllers\Controller;
 use App\Models\Party;
 use App\Services\AuditLogger;
@@ -24,6 +25,9 @@ class CampaignController extends Controller
         return response()->json([
             'campaign' => $campaign->only(['id', 'name', 'state_name', 'election_date', 'freeze_at', 'geofence_radius_m', 'max_gps_accuracy_m', 'require_selfie', 'require_two_factor', 'checkin_deadline', 'lga_share_threshold', 'lga_count_fraction']),
             'frozen' => $campaign->isFrozen(),
+            'features' => array_map(fn (Feature $f) => [
+                'key' => $f->value, 'label' => $f->label(), 'description' => $f->description(), 'needs_new_app' => $f->needsNewApp(), 'enabled' => $campaign->has($f),
+            ], Feature::cases()),
             'parties' => $campaign->parties()->withCount('votes')->get()->map(fn ($p) => [
                 'id' => $p->id, 'code' => $p->code, 'name' => $p->name, 'is_ours' => $p->is_ours, 'sort_order' => $p->sort_order, 'has_votes' => $p->votes_count > 0, 'logo' => $p->logo_url,
             ]),
@@ -47,6 +51,19 @@ class CampaignController extends Controller
         $before = $campaign->only(array_keys($data));
         $campaign->update($data);
         $this->audit->log($request->user(), 'campaign.updated', $campaign, ['before' => $before, 'after' => $campaign->only(array_keys($data))], $request->ip());
+
+        return $this->show($request);
+    }
+
+    /** Turn one new feature on or off for the campaign. */
+    public function setFeature(Request $request, string $feature): JsonResponse
+    {
+        $campaign = $request->user()->campaign;
+        $which = Feature::tryFrom($feature);
+        abort_unless($which, 404, 'There is no such feature.');
+        $data = $request->validate(['enabled' => ['required', 'boolean']]);
+        $campaign->setFeature($which, $data['enabled'], $request->user());
+        $this->audit->log($request->user(), $data['enabled'] ? 'feature.enabled' : 'feature.disabled', $campaign, ['feature' => $which->value], $request->ip());
 
         return $this->show($request);
     }

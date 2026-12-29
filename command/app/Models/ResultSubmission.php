@@ -29,6 +29,9 @@ class ResultSubmission extends Model
             'flags' => 'array',
             'signature_valid' => 'boolean',
             'is_current' => 'boolean',
+            'held' => 'boolean',
+            'as_written' => 'boolean',
+            'decided_at' => 'datetime',
             'latitude' => 'float',
             'longitude' => 'float',
         ];
@@ -52,6 +55,17 @@ class ResultSubmission extends Model
     public function reviewFlags(): HasMany
     {
         return $this->hasMany(ResultFlag::class);
+    }
+
+    /** Who typed it, when it was filed on the agent's behalf or entered by a verifier. */
+    public function filedBy(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'filed_by');
+    }
+
+    public function decidedBy(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'decided_by');
     }
 
     public function supersedes(): BelongsTo

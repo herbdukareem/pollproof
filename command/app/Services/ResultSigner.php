@@ -12,6 +12,8 @@ namespace App\Services;
  *  - no whitespace, slashes and unicode unescaped
  *  - "election" (the race's code) only when the phone names a race; apps from before races
  *    existed leave it out, and their signatures still verify
+ *  - "form" ({"registered","total_cast","total_valid"}, each an integer or null) only when the
+ *    phone sends figures written on the EC8A beyond the votes (app 2.0); older apps leave it out
  */
 final class ResultSigner
 {
@@ -29,6 +31,7 @@ final class ResultSigner
         string $capturedAt,
         ?int $supersedesId,
         ?string $electionCode = null,
+        ?array $form = null,
     ): string {
         ksort($votes);
         $payload = [
@@ -45,6 +48,11 @@ final class ResultSigner
         ];
         if ($electionCode === null) {
             unset($payload['election']);
+        }
+        if ($form !== null) {
+            ksort($form);
+            $payload['form'] = array_map(fn ($v) => $v === null ? null : (int) $v, $form);
+            ksort($payload);
         }
 
         return json_encode($payload, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);

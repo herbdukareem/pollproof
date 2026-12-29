@@ -6,6 +6,7 @@ use App\Enums\Role;
 use Database\Factories\UserFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
@@ -60,6 +61,12 @@ class User extends Authenticatable
     public function lga(): BelongsTo
     {
         return $this->belongsTo(Lga::class);
+    }
+
+    /** The LGAs on a call-centre desk (see App\Support\DeskScope). */
+    public function deskLgas(): BelongsToMany
+    {
+        return $this->belongsToMany(Lga::class, 'user_lgas')->withTimestamps();
     }
 
     public function devices(): HasMany

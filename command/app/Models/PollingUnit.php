@@ -21,6 +21,11 @@ class PollingUnit extends Model
         return $this->hasMany(ResultFlag::class);
     }
 
+    public function campaign(): BelongsTo
+    {
+        return $this->belongsTo(Campaign::class);
+    }
+
     public function ward(): BelongsTo
     {
         return $this->belongsTo(Ward::class);

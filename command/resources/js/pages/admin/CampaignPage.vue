@@ -64,6 +64,7 @@ function uploadLogo(e) {
 }
 const removeLogo = (p) => act(`l${p.id}`, () => api.delete(`parties/${p.id}/logo`), `Removed the ${p.code} logo.`);
 const removeParty = (p) => act(`d${p.id}`, () => api.delete(`parties/${p.id}`), `Removed ${p.code}.`);
+const setFeature = (f, on) => act(`f${f.key}`, () => api.patch(`campaign/features/${f.key}`, { enabled: on }), `${f.label}: ${on ? 'on' : 'off'}.`).then(loadSession);
 </script>
 
 <template>
@@ -135,5 +136,21 @@ const removeParty = (p) => act(`d${p.id}`, () => api.delete(`parties/${p.id}`), 
                 </form>
             </section>
         </div>
+
+        <section v-if="d.features?.length" class="card mt-4 p-5">
+            <h2 class="card-title-ruled">New features</h2>
+            <p class="text-[13px] text-ink-2">Each is off until you turn it on. Turn one on after training, then watch it for an hour. Turning it off again changes nothing already recorded.</p>
+            <ul class="mt-3 grid gap-x-6 lg:grid-cols-2">
+                <li v-for="f in d.features" :key="f.key" class="border-t border-rule py-3">
+                    <label class="flex cursor-pointer items-start gap-3">
+                        <input type="checkbox" class="checkbox mt-0.5" :checked="f.enabled" :disabled="busy === `f${f.key}`" @change="setFeature(f, $event.target.checked)" />
+                        <span class="min-w-0">
+                            <span class="block text-sm font-[620] text-ink">{{ f.label }} <Badge v-if="f.needs_new_app" tone="neutral">App 2.0</Badge></span>
+                            <span class="block text-[12.5px] text-ink-2">{{ f.description }}</span>
+                        </span>
+                    </label>
+                </li>
+            </ul>
+        </section>
     </LoadState>
 </template>
