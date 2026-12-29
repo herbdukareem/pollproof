@@ -1,4 +1,7 @@
-// Which screens each role sees. Mirrors the role checks on the API routes.
+import { hasFeature } from './session';
+
+// Which screens each role sees. Mirrors the role checks on the API routes. An item with a
+// `feature` shows only once the campaign has turned that feature on (Admin, Campaign).
 const READ = ['dg', 'situation_room', 'verifier', 'data_officer', 'legal', 'lga_supervisor', 'ward_supervisor'];
 // Call-centre desks: first contact on incidents, alerts and units in their LGAs.
 const DESK = ['call_centre', 'call_centre_supervisor'];
@@ -15,6 +18,7 @@ export const NAV = [
     { name: 'overview', label: 'Overview', path: '/overview', icon: 'grid', roles: [...READ, ...DESK, 'display'], section: 'election' },
     { name: 'alerts', label: 'Live alerts', path: '/alerts', icon: 'bell', roles: [...READ, ...DESK], section: 'election', count: 'alerts' },
     { name: 'units', label: 'Units', path: '/units', icon: 'pin', roles: [...READ, ...DESK], section: 'election' },
+    { name: 'problems', label: 'Problems on the ground', path: '/problems', icon: 'flag', roles: [...READ, ...DESK], section: 'election', count: 'problems', feature: 'unit_steps' },
     { name: 'verify', label: 'Verify results', path: '/verify', icon: 'check', roles: ['verifier', 'situation_room', 'dg'], section: 'election', count: 'verify' },
     { name: 'collation', label: 'Collation checks', path: '/collation', icon: 'layers', roles: READ, section: 'election', count: 'collation' },
     { name: 'irev', label: 'IReV entry', path: '/irev', icon: 'edit', roles: ['data_officer', 'situation_room', 'dg'], section: 'election' },
@@ -27,6 +31,7 @@ export const NAV = [
     { name: 'users', label: 'Users and roles', path: '/admin/users', icon: 'key', roles: ['dg'], section: 'admin' },
     { name: 'campaign', label: 'Campaign', path: '/admin/campaign', icon: 'settings', roles: ['dg'], section: 'admin' },
     { name: 'notifications', label: 'Notifications', path: '/admin/notifications', icon: 'bell', roles: ['dg'], section: 'admin' },
+    { name: 'system', label: 'System status', path: '/admin/system', icon: 'shield', roles: ['dg', 'situation_room'], section: 'admin', feature: 'crash_reports' },
     { name: 'stipends', label: 'Stipends', path: '/stipends', icon: 'wallet', roles: ['finance', 'dg'], section: 'admin' },
     { name: 'audit', label: 'Audit log', path: '/audit', icon: 'shield', roles: ['legal', 'dg'], section: 'admin' },
 ];
@@ -39,7 +44,7 @@ export const SECTIONS = [
 ];
 
 export const allowed = (role, roles) => !roles || roles.includes(role);
-export const navFor = (role) => NAV.filter((item) => allowed(role, item.roles));
+export const navFor = (role) => NAV.filter((item) => allowed(role, item.roles) && (!item.feature || hasFeature(item.feature)));
 
 /** Election day comes first for everyone who can see it; otherwise the first screen they have. */
 export const homeFor = (role) => {

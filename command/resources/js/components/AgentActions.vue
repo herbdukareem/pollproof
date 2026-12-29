@@ -5,6 +5,8 @@ import Modal from './Modal.vue';
 import Icon from './Icon.vue';
 import { api } from '../lib/api';
 import AssignSupervisorModal from './AssignSupervisorModal.vue';
+import QRCode from 'qrcode';
+import { hasFeature } from '../lib/session';
 
 /**
  * Row actions for a polling-unit agent: edit details, move to a unit, release to the reserves,
@@ -25,6 +27,22 @@ const target = ref(null);
 const emptyUnits = ref(false);
 
 const a = computed(() => props.agent);
+// A sign-in code is shown once: it is stored only as a hash.
+const issued = ref(null);
+async function issueCode() {
+    busy.value = true;
+    error.value = '';
+    try {
+        const r = await api.post(`agents/${a.value.id}/sign-in-code`);
+        issued.value = { ...r, qrImage: await QRCode.toDataURL(r.qr, { margin: 1, width: 280, color: { dark: '#13213c', light: '#ffffff' } }) };
+    } catch (e) {
+        error.value = e.firstError();
+    } finally {
+        busy.value = false;
+    }
+}
+const closeCode = () => { dialog.value = ''; issued.value = null; };
+const printCode = () => window.print();
 // The agent as the supervisor window describes people.
 const asPerson = computed(() => ({
     id: a.value.id, code: a.value.code, name: a.value.name, phone: a.value.phone, role: 'agent',
@@ -40,6 +58,7 @@ const items = computed(() => {
         list.push({ label: 'Print ID tag', icon: 'download', hint: 'With a QR code to verify them', run: printTag });
         list.push({ label: 'Reissue ID tag', icon: 'refresh', hint: 'For a lost tag: old tags stop verifying', run: () => (dialog.value = 'reissue') });
     }
+    if (props.canEdit && a.value.active !== false && hasFeature('code_sign_in')) list.push({ label: 'Sign-in code', icon: 'key', hint: 'Six digits and a QR; replaces any code or password they hold', run: () => (dialog.value = 'code') });
     if (props.canEdit && a.value.active !== false) list.push({ label: 'Make supervisor', icon: 'users', hint: 'Ward or LGA supervisor', run: () => (dialog.value = 'supervisor') });
     if (props.canEdit) {
         list.push(a.value.active === false
@@ -201,6 +220,23 @@ const saveActive = (active) => save(() => api.patch(`agents/${a.value.id}`, { ac
             <button class="btn-navy" :disabled="busy" @click="saveActive(true)">{{ busy ? 'Saving…' : 'Reactivate' }}</button>
         </template>
     </Modal>
+    <Modal :open="dialog === 'code'" :title="`Sign-in code for ${agent.name}`" :subtitle="issued ? 'Shown once. Print it, or read the digits out.' : 'They scan it with SCAN MY CODE, or type it, then choose their own password.'" :busy="busy" @close="closeCode">
+        <template v-if="!issued">
+            <p class="text-sm text-ink-2">A new code replaces whatever {{ agent.name }} is using right now, code or password, the moment it is made. It lasts 14 days. Don't reissue mid-shift unless you must.</p>
+        </template>
+        <div v-else class="flex flex-col items-center gap-2 text-center">
+            <img :src="issued.qrImage" alt="Sign-in QR code" class="h-56 w-56" />
+            <p class="text-[13px] text-ink-2">Username <b class="fig text-ink">{{ issued.username }}</b></p>
+            <p class="fig text-[34px] font-[760] tracking-[0.18em] text-ink">{{ issued.code }}</p>
+            <button class="btn-ghost h-8 text-[13px]" @click="printCode">Print</button>
+        </div>
+        <p v-if="error" role="alert" class="mt-3 rounded-lg bg-bad-bg px-3 py-2 text-sm text-bad">{{ error }}</p>
+        <template #footer>
+            <button class="btn-ghost" :disabled="busy" @click="closeCode">{{ issued ? 'Done' : 'Cancel' }}</button>
+            <button v-if="!issued" class="btn-primary" :disabled="busy" @click="issueCode">{{ busy ? 'Making…' : 'Make a code' }}</button>
+        </template>
+    </Modal>
+
     <Modal :open="dialog === 'reissue'" :title="`Reissue ${agent.code}'s ID tag?`" subtitle="For a lost or stolen tag." :busy="busy" @close="dialog = ''">
         <p class="text-sm text-ink-2">Every tag printed for {{ agent.name }} so far will show <b class="text-action">NOT VALID</b> when scanned. Print a new tag after this.</p>
         <p v-if="error" role="alert" class="mt-3 rounded-lg bg-bad-bg px-3 py-2 text-sm text-bad">{{ error }}</p>

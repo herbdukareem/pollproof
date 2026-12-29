@@ -10,7 +10,7 @@ import TableBusy from '../components/TableBusy.vue';
 import Tabs from '../components/Tabs.vue';
 import { api } from '../lib/api';
 import { useResource } from '../lib/useResource';
-import { hasRole } from '../lib/session';
+import { hasFeature, hasRole } from '../lib/session';
 import { dateTime, titleCase } from '../lib/format';
 
 const status = ref('open');
@@ -38,7 +38,12 @@ const statusTabs = computed(() => [
 ]);
 const selectedId = ref(null);
 const selected = computed(() => rows.value.find((i) => i.id === selectedId.value) ?? rows.value[0] ?? null);
-const canEdit = hasRole('situation_room', 'dg', 'legal');
+const canEdit = hasRole('situation_room', 'dg', 'legal', 'call_centre', 'call_centre_supervisor');
+// Send an incident to the field to check (assigned tasks feature): the unit's agent or the ward supervisor.
+const canSend = computed(() => canEdit && hasFeature('assigned_tasks'));
+const sendTo = ref('unit_agent');
+const instruction = ref('');
+const sendToField = () => update({ send_to: sendTo.value, instruction: instruction.value }).then(() => { if (!error.value) instruction.value = ''; });
 const note = ref('');
 const assign = ref('');
 const busy = ref(false);
@@ -129,6 +134,11 @@ const statusTone = { open: 'warn', handling: 'info', resolved: 'good' };
                 </div>
                 <blockquote class="mt-4 border-l-[3px] border-navy py-1 pl-4 text-[15.5px] leading-relaxed">{{ selected.description }}</blockquote>
                 <p v-if="selected.assigned_to" class="mt-3 text-sm"><span class="text-ink-2">Assigned to</span> <b class="font-[620]">{{ selected.assigned_to }}</b></p>
+                <div v-if="selected.instruction" class="mt-3 rounded-lg border border-line p-3 text-sm">
+                    <p><span class="text-ink-2">Sent to the field to check:</span> {{ selected.instruction }}</p>
+                    <p v-if="selected.responded_at" class="mt-1 font-[600] text-good">Answer, {{ dateTime(selected.responded_at) }}: {{ selected.response }}</p>
+                    <p v-else class="mt-1 text-warn">Waiting for their answer.</p>
+                </div>
 
                 <div class="mt-5 border-t border-rule pt-4">
                     <h3 class="mb-2 text-[14px] font-[650]">Updates</h3>
@@ -151,6 +161,15 @@ const statusTone = { open: 'warn', handling: 'info', resolved: 'good' };
                             <label class="label" for="note">Add an update</label>
                             <input id="note" v-model="note" class="field" placeholder="What happened next" />
                         </div>
+                    </div>
+                    <div v-if="canSend" class="mt-4 flex flex-wrap items-end gap-2 rounded-lg border border-line p-3">
+                        <label class="text-[13px] font-[600]">Send to
+                            <select v-model="sendTo" class="field mt-1 h-9 font-[400]"><option value="unit_agent">The unit's agent</option><option value="ward_supervisor">The ward supervisor</option></select>
+                        </label>
+                        <label class="min-w-[220px] flex-1 text-[13px] font-[600]">To check
+                            <input v-model="instruction" class="field mt-1 h-9 font-[400]" placeholder="e.g. Is voting going on? Are the thugs still there?" />
+                        </label>
+                        <button class="btn-outline h-9" :disabled="busy || !instruction.trim()" @click="sendToField">Send to the field</button>
                     </div>
                     <p v-if="error" role="alert" class="mt-3 rounded-lg bg-bad-bg px-3 py-2 text-sm text-bad">{{ error }}</p>
                     <div class="mt-4 flex flex-wrap gap-2">

@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api;
 
+use App\Enums\Feature;
 use App\Enums\Role;
 use App\Http\Controllers\Controller;
 use App\Models\Campaign;
@@ -10,6 +11,7 @@ use App\Models\Election;
 use App\Models\Incident;
 use App\Models\ResultSubmission;
 use App\Models\User;
+use App\Services\AgentAppBuild;
 use App\Services\AuditLogger;
 use App\Services\OtpService;
 use App\Services\Races;
@@ -145,6 +147,12 @@ class AuthController extends Controller
             'today' => $user->role === Role::Agent ? $this->agentToday($user) : null,
             // The integration plan's features this campaign has turned on; apps before 2.0 ignore it.
             'features' => $user->campaign?->featuresOn() ?? [],
+            'unit_steps' => $user->role === Role::Agent && $user->campaign?->has(Feature::UnitSteps) ? (object) UnitStatusController::stepsFor($user) : null,
+            // How long the phone (field staff) or dashboard may sit untouched before signing itself out.
+            'session_minutes' => $user->campaign?->has(Feature::IdleSignOut) ? ($user->role->isField() ? 120 : 30) : null,
+            'latest_build' => $user->role->isField() ? (fn ($b) => $b ? ['version' => $b['version'] ?? null, 'build' => $b['build'] ?? null] : null)(app(AgentAppBuild::class)->local()) : null,
+            'tasks_open' => $user->role->isField() && $user->campaign?->has(Feature::AssignedTasks)
+                ? Incident::where('assigned_user_id', $user->id)->whereNull('responded_at')->count() : null,
         ]);
     }
 

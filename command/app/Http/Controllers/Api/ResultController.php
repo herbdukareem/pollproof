@@ -2,14 +2,18 @@
 
 namespace App\Http\Controllers\Api;
 
+use App\Enums\Feature;
+use App\Enums\Role;
 use App\Http\Controllers\Controller;
 use App\Models\Device;
+use App\Models\PollingUnit;
 use App\Models\ResultFlag;
 use App\Models\ResultSubmission;
 use App\Services\AuditLogger;
 use App\Services\Races;
 use App\Services\ResultDecisions;
 use App\Services\ResultRecorder;
+use App\Support\AppVersion;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
@@ -27,8 +31,7 @@ class ResultController extends Controller
     public function store(Request $request): JsonResponse
     {
         $user = $request->user();
-        $unit = $user->pollingUnit;
-        abort_unless($unit, 422, 'You are not assigned to a polling unit.');
+        $unit = $this->filingUnit($request);
         $race = Races::forAgent($user, $unit, $request->input('election'));
         $race->abortIfDeclared();
 
@@ -52,6 +55,7 @@ class ResultController extends Controller
             'written_total_valid' => ['nullable', 'integer', 'min:0'],
             'written_total_cast' => ['nullable', 'integer', 'min:0'],
             'as_written' => ['nullable', 'boolean'],
+            'polling_unit_id' => ['nullable', 'integer'],
         ]);
 
         $device = Device::where('id', $data['device_id'])->where('user_id', $user->id)->first();
@@ -91,6 +95,26 @@ class ResultController extends Controller
         }
 
         return response()->json($this->present($result), $result->wasRecentlyCreated ? 201 : 200);
+    }
+
+    /**
+     * The unit a result is for: an agent's own; a ward supervisor's choice of any unit in their
+     * ward, when the campaign allows it and the app is 2.0 or newer.
+     */
+    private function filingUnit(Request $request): PollingUnit
+    {
+        $user = $request->user();
+        if ($user->role !== Role::WardSupervisor) {
+            abort_unless($user->pollingUnit, 422, 'You are not assigned to a polling unit.');
+
+            return $user->pollingUnit;
+        }
+        abort_unless($user->campaign->has(Feature::SupervisorFiling), 403, 'Supervisors filing results is not turned on for this campaign.');
+        AppVersion::require($request);
+        $unit = PollingUnit::where('campaign_id', $user->campaign_id)->find($request->integer('polling_unit_id'));
+        abort_unless($unit && $user->ward_id && $unit->ward_id === $user->ward_id, 403, 'That unit is not in your ward.');
+
+        return $unit;
     }
 
     /** Upload the EC8A photo later, e.g. after the figures went by SMS. The photo must match the signed fingerprint. */

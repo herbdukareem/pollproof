@@ -16,6 +16,7 @@ use App\Http\Controllers\Api\CollationEntryController;
 use App\Http\Controllers\Api\DeskResultController;
 use App\Http\Controllers\Api\DeviceController;
 use App\Http\Controllers\Api\ElectionController;
+use App\Http\Controllers\Api\FieldAppController;
 use App\Http\Controllers\Api\IdTagController;
 use App\Http\Controllers\Api\IncidentController;
 use App\Http\Controllers\Api\IrevEntryController;
@@ -38,6 +39,7 @@ use App\Http\Controllers\Api\TemplateController;
 use App\Http\Controllers\Api\TribunalController;
 use App\Http\Controllers\Api\TwoFactorController;
 use App\Http\Controllers\Api\UnitController;
+use App\Http\Controllers\Api\UnitStatusController;
 use App\Http\Controllers\Api\UserController;
 use App\Http\Controllers\Api\UssdController;
 use App\Http\Controllers\Api\VideoClipController;
@@ -49,6 +51,9 @@ Route::prefix('v1')->group(function () {
     Route::post('auth/otp/request', [AuthController::class, 'requestOtp'])->middleware('throttle:otp');
     Route::post('auth/otp/verify', [AuthController::class, 'verifyOtp'])->middleware('throttle:otp');
     Route::post('auth/login', [AuthController::class, 'login'])->middleware('throttle:10,1');
+    // Agent app 2.0: a six-digit code (or its QR slip), then the person's own password
+    Route::post('auth/code', [FieldAppController::class, 'codeLogin'])->middleware('throttle:otp');
+    Route::post('auth/agent-login', [FieldAppController::class, 'passwordLogin'])->middleware('throttle:10,1');
 
     // Aggregator webhook for results sent by SMS
     Route::post('sms/inbound', SmsWebhookController::class)->middleware('throttle:600,1');
@@ -81,8 +86,18 @@ Route::prefix('v1')->group(function () {
         Route::middleware('role:agent,collation_agent,ward_supervisor,lga_supervisor')->post('devices', [DeviceController::class, 'store']);
         Route::middleware('role:agent')->group(function () {
             Route::post('check-ins', [CheckInController::class, 'store']);
+            Route::post('unit-status', [UnitStatusController::class, 'store'])->middleware('throttle:120,1');
+        });
+        // A ward supervisor may file for a unit in the ward (agent app 2.0, when the campaign allows it)
+        Route::middleware('role:agent,ward_supervisor')->group(function () {
             Route::post('results', [ResultController::class, 'store']);
             Route::post('results/{result}/photo', [ResultController::class, 'attachPhoto']);
+        });
+        Route::middleware('role:agent,collation_agent,ward_supervisor,lga_supervisor')->group(function () {
+            Route::get('me/tasks', [FieldAppController::class, 'tasks']);
+            Route::post('incidents/{incident}/respond', [FieldAppController::class, 'respond']);
+            Route::post('me/field-password', [FieldAppController::class, 'setPassword']);
+            Route::post('crash-reports', [FieldAppController::class, 'crash'])->middleware('throttle:30,1');
         });
         Route::middleware('role:agent,collation_agent,ward_supervisor,lga_supervisor')->post('incidents', [IncidentController::class, 'store']);
         Route::middleware(['role:agent,ward_supervisor', 'throttle:120,1'])->post('sheets', [ResultSheetController::class, 'store']);
@@ -120,6 +135,10 @@ Route::prefix('v1')->group(function () {
             Route::get('agent-app/download', [AgentAppController::class, 'download']);
         });
         Route::middleware('role:dg,situation_room')->post('agent-app/update', [AgentAppController::class, 'update']);
+        Route::middleware('role:dg,situation_room')->group(function () {
+            Route::post('agents/{agent}/sign-in-code', [FieldAppController::class, 'issueCode']);
+            Route::get('crash-reports', [FieldAppController::class, 'crashes']);
+        });
 
         // Command room: read (the wall display and call-centre desks too; desks see only their LGAs)
         Route::middleware('role:dg,situation_room,verifier,data_officer,legal,lga_supervisor,ward_supervisor,call_centre,call_centre_supervisor,display')->group(function () {
@@ -143,6 +162,8 @@ Route::prefix('v1')->group(function () {
             Route::get('results/{result}', [ResultController::class, 'show']);
             Route::get('results/{result}/photo', [ResultController::class, 'photo']);
             Route::get('units/{unit}/sheets', [ResultSheetController::class, 'forUnit']);
+            Route::get('unit-problems', [UnitStatusController::class, 'problems']);
+            Route::get('unit-status/summary', [UnitStatusController::class, 'summary']);
             Route::get('sheets/{sheet}/photo', [ResultSheetController::class, 'photo']);
             Route::get('structure', [StructureController::class, 'index']);
         });
@@ -192,6 +213,7 @@ Route::prefix('v1')->group(function () {
         // Situation room
         Route::middleware('role:situation_room,dg,legal,call_centre,call_centre_supervisor')->group(function () {
             Route::post('alerts/{alert}/claim', [AlertController::class, 'claim']);
+            Route::post('unit-problems/{problem}/handled', [UnitStatusController::class, 'handle']);
             Route::patch('alerts/{alert}', [AlertController::class, 'update']);
             Route::patch('incidents/{incident}', [IncidentController::class, 'update']);
         });

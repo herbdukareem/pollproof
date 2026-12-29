@@ -72,6 +72,30 @@
             "canonical": "{\"accredited\":512,\"captured_at\":\"2027-02-06T16:20:05Z\",\"election\":\"HOA-BIDA1\",\"latitude\":\"9.0812345\",\"longitude\":\"6.0100000\",\"photo_sha256\":null,\"polling_unit\":\"01-01-001\",\"rejected\":4,\"supersedes\":null,\"votes\":{\"A\":288,\"B\":201}}",
             "sha256": "be4239b15290dfd0ba3743a846fdf5bcf76b0c23618ce444ab016abfb072c4ef",
             "signature": "PSM5S+Fo1yTKLPaBmZORMR9GemwLFWJifES7lseL4tNgMDUHcv50RsGi9W1PDFnoj7e2SYQ+aloGOP/lh0ikAw=="
+        },
+        {
+            "unit": "PU004",
+            "election": "GOV",
+            "accredited": 448,
+            "rejected": 6,
+            "votes": {
+                "C": 22,
+                "A": 214,
+                "B": 187
+            },
+            "photo_sha256": null,
+            "latitude": "9.6139000",
+            "longitude": "6.5569123",
+            "captured_at": "2027-02-06T17:05:00Z",
+            "supersedes": null,
+            "form": {
+                "registered": 512,
+                "total_valid": 423,
+                "total_cast": 429
+            },
+            "canonical": "{\"accredited\":448,\"captured_at\":\"2027-02-06T17:05:00Z\",\"election\":\"GOV\",\"form\":{\"registered\":512,\"total_cast\":429,\"total_valid\":423},\"latitude\":\"9.6139000\",\"longitude\":\"6.5569123\",\"photo_sha256\":null,\"polling_unit\":\"PU004\",\"rejected\":6,\"supersedes\":null,\"votes\":{\"A\":214,\"B\":187,\"C\":22}}",
+            "sha256": "b27283a2cace7b1ad34a23df8c8141b37142e977aabedb7e546f5e1f47c953cd",
+            "signature": "lzw9I5ecRZSHwu/NYbUT2o2VYURmYmerYVjgiWnsDpsgTj4zQofW0B8+0MSIV6ZvRj4U656xBnPMMpQZ3bwxDw=="
         }
     ]
 }

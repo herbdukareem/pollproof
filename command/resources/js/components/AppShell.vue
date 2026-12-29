@@ -150,6 +150,28 @@ async function logout() {
     await signOut();
     router.push({ name: 'login' });
 }
+
+// Idle sign-out (Admin, Campaign, New features): after session_minutes untouched the dashboard signs
+// itself out, with a warning two minutes before. A machine left signed in is the next person working
+// under your name.
+const idleWarning = ref(false);
+let lastTouch = Date.now();
+const touched = () => { lastTouch = Date.now(); if (idleWarning.value) idleWarning.value = false; };
+const idleTimer = setInterval(async () => {
+    const minutes = session.user?.session_minutes;
+    if (!minutes) return;
+    const idle = (Date.now() - lastTouch) / 60000;
+    if (idle >= minutes) {
+        clearInterval(idleTimer);
+        await signOut();
+        router.push({ name: 'login', query: { idle: '1' } });
+    } else if (idle >= minutes - 2) {
+        idleWarning.value = true;
+    }
+}, 15000);
+const IDLE_EVENTS = ['pointerdown', 'keydown', 'wheel', 'touchstart'];
+onMounted(() => IDLE_EVENTS.forEach((e) => window.addEventListener(e, touched, { passive: true })));
+onBeforeUnmount(() => { clearInterval(idleTimer); IDLE_EVENTS.forEach((e) => window.removeEventListener(e, touched)); });
 </script>
 
 <template>
@@ -294,6 +316,11 @@ async function logout() {
             <Toaster />
             <AssistantPanel v-if="canAsk" />
             <UrgentAlerts v-if="watchesUrgent" />
+            <div v-if="idleWarning" class="fixed inset-x-0 bottom-6 z-[61] mx-auto w-[min(440px,calc(100vw-2rem))] rounded-[12px] bg-ink p-4 text-white shadow-xl print:hidden" role="alertdialog" aria-live="assertive">
+                <p class="font-[650]">Signing out in 2 minutes: nobody has touched this screen.</p>
+                <p class="mt-1 text-[13px] text-white/80">Save what you are typing now. A half-finished form can't be saved for you.</p>
+                <button class="btn mt-3 h-9 bg-white text-ink hover:bg-white/90" @click="touched">Stay signed in</button>
+            </div>
             <template v-if="canTakeDown">
                 <button
                     type="button"

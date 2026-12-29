@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api;
 
+use App\Enums\Feature;
 use App\Enums\Role;
 use App\Http\Controllers\Controller;
 use App\Models\Alert;
@@ -9,6 +10,7 @@ use App\Models\CheckIn;
 use App\Models\Incident;
 use App\Models\PollingUnit;
 use App\Models\ResultSubmission;
+use App\Models\UnitProblem;
 use App\Models\User;
 use App\Models\VideoCheck;
 use App\Models\Ward;
@@ -30,6 +32,7 @@ class NavCountsController extends Controller
         $counts = [
             'alerts' => Alert::where('campaign_id', $campaign)->where('status', '!=', 'resolved')->when($desk !== null, fn ($q) => $q->whereIn('lga_id', $desk))->count(),
             'collation' => Alert::where('campaign_id', $campaign)->where('status', '!=', 'resolved')->where('type', 'collation_mismatch')->count(),
+            'problems' => $user->campaign->has(Feature::UnitSteps) ? UnitProblem::where('campaign_id', $campaign)->whereNull('handled_at')->when($desk !== null, fn ($q) => $q->whereHas('pollingUnit.ward', fn ($w) => $w->whereIn('lga_id', $desk)))->count() : 0,
             'incidents' => Incident::where('campaign_id', $campaign)->where('status', 'open')->when($desk !== null, fn ($q) => $q->whereHas('pollingUnit.ward', fn ($w) => $w->whereIn('lga_id', $desk)))->count(),
         ];
 

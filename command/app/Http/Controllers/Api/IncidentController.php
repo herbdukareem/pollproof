@@ -2,8 +2,11 @@
 
 namespace App\Http\Controllers\Api;
 
+use App\Enums\Feature;
+use App\Enums\Role;
 use App\Http\Controllers\Controller;
 use App\Models\Incident;
+use App\Models\User;
 use App\Services\AlertService;
 use App\Services\AuditLogger;
 use App\Services\IncidentReporter;
@@ -88,8 +91,20 @@ class IncidentController extends Controller
             'status' => ['nullable', 'in:open,handling,resolved'],
             'assigned_to' => ['nullable', 'string', 'max:100'],
             'note' => ['nullable', 'string', 'max:1000'],
+            // Send it to someone in the field to check (assigned tasks feature): the unit's agent or the ward supervisor.
+            'send_to' => ['nullable', 'in:unit_agent,ward_supervisor'],
+            'instruction' => ['required_with:send_to', 'nullable', 'string', 'max:500'],
         ]);
         $updates = $incident->updates ?? [];
+        if ($data['send_to'] ?? null) {
+            abort_unless($user->campaign->has(Feature::AssignedTasks), 403, 'Sending incidents to the field is not turned on for this campaign.');
+            $to = $data['send_to'] === 'unit_agent'
+                ? $incident->pollingUnit?->agent
+                : User::where('role', Role::WardSupervisor)->where('ward_id', $incident->pollingUnit?->ward_id)->whereNull('deactivated_at')->first();
+            abort_unless($to, 422, $data['send_to'] === 'unit_agent' ? 'This unit has no agent to send it to.' : 'This ward has no supervisor to send it to.');
+            $incident->forceFill(['assigned_user_id' => $to->id, 'instruction' => $data['instruction'], 'response' => null, 'responded_at' => null]);
+            $updates[] = ['at' => now()->toIso8601String(), 'by' => $user->name, 'text' => "Sent to {$to->name} to check: {$data['instruction']}"];
+        }
         if ($data['note'] ?? null) {
             $updates[] = ['at' => now()->toIso8601String(), 'by' => $user->name, 'text' => $data['note']];
         }

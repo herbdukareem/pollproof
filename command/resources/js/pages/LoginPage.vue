@@ -63,6 +63,7 @@ async function submit() {
                 <template v-if="step === 'password'">
                     <h2 class="text-[24px] leading-tight font-[720] tracking-[-0.01em]">Sign in</h2>
                     <p class="mt-1 mb-6 text-sm text-ink-2">For command-room staff. Agents use the mobile app.</p>
+                    <p v-if="route.query.idle" role="status" class="-mt-3 mb-5 rounded-lg bg-warn-bg px-3 py-2 text-[13px] text-warn">Signed out because the screen was not used for a while. Sign in again.</p>
                     <label class="label" for="email">Email</label>
                     <input id="email" v-model="email" class="field mb-4" type="email" autocomplete="username" required />
                     <label class="label" for="password">Password</label>
